@@ -289,6 +289,41 @@ async function turnOfEventLoop() {
   await new Promise((resolve) => setImmediate(resolve));
 }
 
+test("unmount releases queued message callbacks and a new view can resolve the held slot", async (t) => {
+  for (const action of ["recover", "discard"]) {
+    let finish, reads = 0, id = 0;
+    const client = new ConversationClient({
+      applicationClient: applicationClient({
+        invoke: async () => ++reads === 1 ? transcript() : transcript({ turns: [turn({ requestId: "request-1" })] }),
+        stream: () => new Promise(resolve => { finish = resolve; }),
+      }),
+      orchestratorClient: new FakeOrchestratorClient(), requestIdFactory: () => `request-${++id}`,
+    });
+    const handle = await client.open("rocko");
+    t.after(() => client.dispose(handle));
+    const owner = () => {};
+    const unsubscribe = client.subscribe(handle, owner);
+    const first = client.send(handle, "A");
+    await turnOfEventLoop();
+    const slot = await client.queueFollowUp(handle, owner, "B", [], { isOwnerActive: () => true });
+    client.setDraft(handle, "C");
+    client.followUpAction(handle, slot, "hold");
+    client.followUpAction(handle, slot, "recover");
+    unsubscribe();
+    assert.equal(handle.followUp.owner, null);
+    assert.equal(handle.followUp.isOwnerActive, null);
+    finish({ result: completedOutcome("request-1", "Done"), eventCount: 1 });
+    await first;
+    client.subscribe(handle, () => {});
+    assert.equal(client.state(handle).followUp.state, "held");
+    assert.equal(client.state(handle).composerDraft, "C");
+    if (action === "recover") client.setDraft(handle, "");
+    client.followUpAction(handle, slot, action);
+    assert.equal(client.state(handle).composerDraft, action === "recover" ? "B" : "C");
+    assert.equal(client.state(handle).sendAllowed, true);
+  }
+});
+
 test("tool progress stays separate from answer text and retains failures after completion", async () => {
   const requestId = "request-activity";
   let reads = 0;

@@ -9433,6 +9433,9 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   const cancelQueued = element("button", "button secondary", "Cancel queued message");
   cancelQueued.type = "button";
   cancelQueued.hidden = true;
+  const recoverHeld = element("button", "button secondary", "Recover held message");
+  recoverHeld.type = "button";
+  recoverHeld.hidden = true;
   let checkpointPending = false;
   let suspendedSlotId = null;
   let sendRec = null;
@@ -9457,7 +9460,13 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   cancelQueued.addEventListener("click", () => {
     const id = cancelQueued.dataset.slotId;
     const f = followUpNow();
-    if (!id || f?.slotId !== id || f.state !== "queued") return;
+    if (!id || f?.slotId !== id) return;
+    if (f.state === "held" && !checkpointPending && !suspended) {
+      slotRec = null;
+      conversationClient.followUpAction(handle, id, "discard");
+      return;
+    }
+    if (f.state !== "queued") return;
     try {
       conversationClient.followUpAction(handle, id, "cancel");
     } catch (cause) {
@@ -9465,6 +9474,15 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
         ? "That message was already sent."
         : "The queued message could not be cancelled.");
     }
+  });
+  recoverHeld.addEventListener("click", () => {
+    const f = followUpNow();
+    if (f?.state !== "held" || checkpointPending || suspended) return;
+    if (input.value.trim()) return showError("Copy or clear the current draft before recovering the held message.");
+    const recovered = conversationClient.followUpAction(handle, f.slotId, "recover");
+    if (recovered !== null && !input.value.trim()) input.value = recovered;
+    updateComposer();
+    input.focus();
   });
   const newChat = element("button", "button secondary", "New chat");
   newChat.type = "button";
@@ -9474,7 +9492,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     checkpointPending = true;
     updateComposer();
     const f0 = followUpNow();
-    const slotId = ["queued", "held"].includes(f0?.state) ? f0.slotId : null;
+    const slotId = f0?.state === "queued" ? f0.slotId : null;
     if (slotId) conversationClient.followUpAction(handle, slotId, "hold");
     let settleAction = "resume";
     const token = browserCommandId("new-chat");
@@ -9502,7 +9520,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       if (!disposed) updateComposer();
     }
   });
-  actions.append(phase, refresh, stop, cancelQueued, loadedModel, changeModel, newChat);
+  actions.append(phase, refresh, stop, cancelQueued, recoverHeld, loadedModel, changeModel, newChat);
   if (canvasToggle) actions.append(canvasToggle);
   header.append(heading, actions);
 
@@ -9806,10 +9824,14 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   let permissionLevelEpoch = 0;
   let permissionLevelHydrated = false;
   let permissionLevelInFlightEpoch = 0;
+  let permissionSavePending = false;
   const saveLevel = async () => {
+    if (permissionSavePending) return;
     permissionLevelEpoch += 1;
     const chosen = executionMode.value;
     executionMode.disabled = true;
+    permissionSavePending = true;
+    updateComposer();
     try {
       await conversationClient.savePermissionLevel(handle, chosen === "approval_guided" ? "ask" : chosen);
       executionMode.dataset.savedLevel = chosen;
@@ -9817,11 +9839,13 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     } catch (failure) {
       if (isMounted()) { error.textContent = `The permission level was not saved: ${failure.message}. Nothing changed.`; error.hidden = false; }
     } finally {
-      if (isMounted()) {
+      if (!disposed) {
         executionMode.disabled = false;
         executionMode.value = executionMode.dataset.savedLevel || latest.executionPolicyDraft?.mode || "approval_guided";
         saveExecutionMode();
       }
+      permissionSavePending = false;
+      if (isMounted()) updateComposer();
     }
   };
   // Hydrate the saved level; discard a stale read if a newer save or read has started.
@@ -10027,7 +10051,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     approvalInspector.error.hidden = true;
   };
   const promptBytes = () => new TextEncoder().encode(input.value.trim()).byteLength;
-  const composerCanSend = () => !disposed && !suspended && !starterPending &&
+  const composerCanSend = () => !disposed && !suspended && !starterPending && !permissionSavePending &&
     (typeof checkpointPending === "undefined" || !checkpointPending) &&
     elements.connectionNotice.hidden && !applicationClient.isUiOutdated() && previewOrigins.checkValidity() &&
     (latest.sendAllowed || latest.queueAllowed);
@@ -10054,10 +10078,12 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     // The box takes text during a reply, so say why Send is waiting.
     // Wave 14 (P1-1, P2-1): while a card waits, say what Send does to it.
     const mode = admitMode();
-    const queuedPreview = latest.followUp?.state === "queued"
+    const queuedPreview = ["queued", "held"].includes(latest.followUp?.state)
       ? `${latest.followUp.prompt.slice(0, 72)}${latest.followUp.prompt.length > 72 ? "…" : ""}`
       : "";
-    help.textContent = latest.chatSetupMessage || (latest.heldCard != null
+    help.textContent = latest.followUp?.state === "held" && !checkpointPending
+      ? `Held message: "${queuedPreview}". Clear your draft to recover it, or discard the held message.`
+      : latest.chatSetupMessage || (latest.heldCard != null
       ? "Answer the waiting approval request before sending."
       : latest.phase === "waiting_approval"
         ? "Sending a message declines the waiting approval request."
@@ -10661,7 +10687,10 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       tracked.last = followUp.state;
       if (followUp.state === "claimed") sendRec = tracked;
     }
-    const queuedSlotId = followUp?.state === "queued" ? followUp.slotId : "";
+    const held = followUp?.state === "held" && !checkpointPending;
+    recoverHeld.hidden = !held;
+    cancelQueued.textContent = held ? "Discard held message" : "Cancel queued message";
+    const queuedSlotId = followUp?.state === "queued" || held ? followUp.slotId : "";
     cancelQueued.hidden = cancelQueued.disabled = !queuedSlotId;
     cancelQueued.dataset.slotId = queuedSlotId;
     count.textContent = `${snapshot.messageCount.toLocaleString()} messages`;

@@ -290,6 +290,84 @@ test("resolveBridgeTheme and validateBridgeMessage app.resize honor active theme
   }
 });
 
+test("Canvas settles a delayed invocation without replacing a newer polled snapshot", async (t) => {
+  const posted = [];
+  const frame = { postMessage: msg => posted.push(msg) };
+  let receive, finish, poll;
+  const { document, window } = globalThis;
+  t.after(() => Object.assign(globalThis, { document, window }));
+  globalThis.document = { createElement: tag => new FakeNode(tag) };
+  globalThis.window = { addEventListener: (_, fn) => { receive = fn; }, removeEventListener() {} };
+  t.mock.method(globalThis, "setTimeout", fn => { poll = fn; });
+  const mounted = mountCanvasAppHost({
+    host: new FakeNode("div"), app: { app_id: "rocko-daw" },
+    client: { invoke: async (_, opts) => opts.body ? new Promise(resolve => { finish = resolve; })
+      : { state_revision: opts.poll ? 3 : 1, state: { bpm: opts.poll ? 140 : 120 } } },
+  });
+  t.after(() => mounted.dispose());
+  mounted.iframe.contentWindow = frame;
+  const send = data => receive({ source: frame, origin: "null", data: {
+    protocol: "rocko-app-bridge", version: BRIDGE_VERSION, app_id: "rocko-daw", ...data } });
+  send({ type: "app.ready" });
+  await new Promise(resolve => setImmediate(resolve));
+  send({ type: "app.invoke", session_nonce: posted[0].session_nonce, request_id: "save", tool: "save_workspace_state" });
+  await poll();
+  assert.equal(posted.at(-1).type, "host.state.changed");
+  assert.equal(posted.at(-1).state_revision, 3);
+  finish({ app_id: "rocko-daw", state_revision: 2, result: { bpm: 130 } });
+  await new Promise(resolve => setImmediate(resolve));
+  const receipt = posted.at(-1);
+  assert.equal(receipt.type, "host.invoke.error");
+  assert.equal(receipt.request_id, "save");
+  assert.equal(receipt.superseded, true);
+  assert.equal(receipt.state_revision, 2);
+  assert.equal(receipt.current_revision, 3);
+  assert.ok(!("result" in receipt));
+  mounted.setAppearance({ theme: "daylight" });
+  assert.equal(posted.at(-1).initial_state.bpm, 140);
+});
+
+test("publish requires an unchanged app, repository and visibility through preview and click", async (t) => {
+  const { document, window } = globalThis;
+  t.after(() => Object.assign(globalThis, { document, window }));
+  globalThis.document = { createElement: tag => new FakeNode(tag) };
+  globalThis.window = { addEventListener() {}, removeEventListener() {} };
+  const published = [];
+  const panel = createAppsPanel({ initialTab: "publish", client: { invoke: async (path, { body }) => {
+    if (path === "/apps") return { apps: [{ app_id: "rocko-daw" }, { app_id: "rocko-torrent" }] };
+    if (body.action === "publish") published.push(body);
+    return { files: ["rocko-app.json"], topic: "agent-rocko-app" };
+  } } });
+  t.after(() => panel.dispose());
+  await new Promise(resolve => setImmediate(resolve));
+  const [form] = panel.element.querySelectorAll("form");
+  const [app, repo, visibility] = form.children;
+  app.value = "rocko-daw";
+  visibility.value = "public";
+  const preview = () => form.listeners.submit[0]({ preventDefault() {} });
+  const publish = () => findNode(panel.element, n => n.textContent === "Publish to GitHub");
+  for (const [field, value, type] of [[visibility, "private", "change"], [app, "rocko-torrent", "change"], [repo, "edited", "input"]]) {
+    await preview();
+    const stale = publish();
+    field.value = value;
+    field.dispatchEvent({ type });
+    assert.equal(publish(), null);
+    await stale.listeners.click[0]();
+  }
+  const pending = preview();
+  repo.dispatchEvent({ type: "input" });
+  await pending;
+  assert.equal(publish(), null);
+  await preview();
+  visibility.value = "public"; // No event, so the click must check the current form.
+  await publish().listeners.click[0]();
+  assert.equal(published.length, 0);
+  visibility.value = "private";
+  await preview();
+  await publish().listeners.click[0]();
+  assert.deepEqual(published, [{ action: "publish", app_id: "rocko-torrent", repo_name: "edited", visibility: "private" }]);
+});
+
 test("createAppsPanel isolates Discover/Publish from sticky initialAppId, routes Install component to models/install, and labels inputs/dialogs", async () => {
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;

@@ -44,10 +44,22 @@ test("client tokens require an explicit action and disappear when dismissed",asy
     const issued=calls.filter(c=>c.body?.action==="issue");assert.equal(issued.length,1);
     assert.deepEqual(issued[0].body.scopes,["models:invoke","system:read","capabilities:read"]);
     assert.equal(issued[0].body.credential_id,"editor.app");assert.equal(issued[0].body.confirmed,true);
+    assert.equal(issued[0].body.expires_seconds,30*86400);
     assert.equal(all(panel.element,n=>n.tagName==="textarea")[0].value,"fixture-issued-once");
     button(panel.element,"Dismiss token").listeners.click();
     assert.equal(all(panel.element,n=>n.tagName==="textarea").length,0);
     assert.ok(!JSON.stringify(calls).includes("fixture-issued-once"));
+    const issue = async value => {
+      change(panel.element,"Expires after days (0 means no expiry)",value);
+      await button(panel.element,"Create client token").listeners.click();
+    };
+    for(const value of [""," ","invalid","-1","1.5","367","1e-999"]) {
+      await issue(value);
+      assert.match(panel.element.textContent,/whole number of days/);
+    }
+    assert.equal(calls.filter(c=>c.body?.action==="issue").length,1);
+    await issue("0");
+    assert.deepEqual(calls.filter(c=>c.body?.action==="issue").map(c=>c.body.expires_seconds),[30*86400,0]);
   } finally {globalThis.document=previous;}
 });
 

@@ -609,36 +609,64 @@ def _terminate_pid_group(pid: int, *, wait_proc: subprocess.Popen[bytes] | None 
     if os.name != "nt":
         try:
             pgid = os.getpgid(pid)
-            os.killpg(pgid, signal.SIGTERM)
         except (ProcessLookupError, PermissionError, OSError):
-            if wait_proc is not None:
-                try:
-                    wait_proc.terminate()
-                except Exception:
-                    pass
+            pgid = pid
+        try:
+            own_pgrp = os.getpgrp()
+        except OSError:
+            own_pgrp = -1
+        can_killpg = pgid > 0 and pgid != own_pgrp
+        if can_killpg:
+            try:
+                os.killpg(pgid, signal.SIGTERM)
+            except (ProcessLookupError, PermissionError, OSError):
+                if wait_proc is not None:
+                    try:
+                        wait_proc.terminate()
+                    except Exception:
+                        pass
+        elif wait_proc is not None:
+            try:
+                wait_proc.terminate()
+            except Exception:
+                pass
         if wait_proc is not None:
+            leader_exited = False
             try:
                 wait_proc.wait(timeout=grace_s)
-                return
+                leader_exited = True
             except subprocess.TimeoutExpired:
                 pass
-        else:
+            if leader_exited and can_killpg:
+                deadline = time.monotonic() + min(grace_s, 0.25)
+                while time.monotonic() < deadline:
+                    try:
+                        os.killpg(pgid, 0)
+                    except (ProcessLookupError, PermissionError, OSError):
+                        break
+                    time.sleep(0.05)
+        elif can_killpg:
             deadline = time.monotonic() + min(grace_s, 1.5)
             while time.monotonic() < deadline:
                 try:
-                    os.kill(pid, 0)
-                except OSError:
-                    return
+                    os.killpg(pgid, 0)
+                except (ProcessLookupError, PermissionError, OSError):
+                    break
                 time.sleep(0.05)
-        try:
-            pgid = os.getpgid(pid)
-            os.killpg(pgid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError, OSError):
-            if wait_proc is not None:
-                try:
-                    wait_proc.kill()
-                except Exception:
-                    pass
+        if can_killpg:
+            try:
+                os.killpg(pgid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError, OSError):
+                if wait_proc is not None:
+                    try:
+                        wait_proc.kill()
+                    except Exception:
+                        pass
+        elif wait_proc is not None:
+            try:
+                wait_proc.kill()
+            except Exception:
+                pass
         if wait_proc is not None:
             try:
                 wait_proc.wait(timeout=2.0)
@@ -1747,7 +1775,7 @@ class RockoAppsHost:
             handle.cancel_event.set()
             with handle.proc_lock:
                 proc = handle.proc
-                if proc is not None and proc.poll() is None:
+                if proc is not None and (os.name != "nt" or proc.poll() is None):
                     _terminate_pid_group(proc.pid, wait_proc=None, grace_s=min(2.0, max(0.5, timeout_s / 2.0)))
             stopped_jobs += 1
         deadline = time.monotonic() + max(0.1, float(timeout_s))
@@ -1759,19 +1787,19 @@ class RockoAppsHost:
             with handle.state_lock:
                 if handle.finalized:
                     continue
-                handle.finalized = True
-            try:
-                _update_job_row(
-                    handle.db_path,
-                    handle.job_id,
-                    status="interrupted",
-                    progress_message="Stopped during shutdown",
-                    completed=True,
-                    error={"code": "apps.interrupted", "message": "App job stopped during Agent Rocko shutdown"},
-                    only_active=True,
-                )
-            except sqlite3.Error as exc:
-                logger.warning("Failed to persist shutdown status for job %s: %s", handle.job_id, exc)
+                try:
+                    _update_job_row(
+                        handle.db_path,
+                        handle.job_id,
+                        status="interrupted",
+                        progress_message="Stopped during shutdown",
+                        completed=True,
+                        error={"code": "apps.interrupted", "message": "App job stopped during Agent Rocko shutdown"},
+                        only_active=True,
+                    )
+                    handle.finalized = True
+                except sqlite3.Error as exc:
+                    logger.warning("Failed to persist shutdown status for job %s: %s", handle.job_id, exc)
         with self._jobs_lock:
             remaining_leases = list(self._active_gpu_leases.keys())
             self._active_jobs.clear()
@@ -2502,7 +2530,7 @@ class RockoAppsHost:
                         except OSError as exc:
                             if getattr(exc, "errno", None) != errno.EXDEV:
                                 raise
-                            shutil.copytree(old_data, staged_data)
+                            shutil.copytree(old_data, staged_data, symlinks=True)
                     else:
                         _init_app_sqlite(staged_data / "app.sqlite3")
                     _write_update_journal("swapping_target")
@@ -2603,7 +2631,7 @@ class RockoAppsHost:
             preserved_data_path: str | None = None
             if keep_data and (app_dir / "data").is_dir():
                 preserved = self._trash_root / f"preserved-{app_id}-{uuid.uuid4().hex[:8]}"
-                shutil.copytree(app_dir / "data", preserved)
+                shutil.copytree(app_dir / "data", preserved, symlinks=True)
                 preserved_data_path = str(preserved)
             op_id = f"rm-{app_id}-{uuid.uuid4().hex[:10]}"
             trash_dir = self._trash_root / op_id
@@ -2667,13 +2695,7 @@ class RockoAppsHost:
                     "name": "save_state",
                     "description": "Update the app's persisted JSON state.",
                     "handler": "state.put",
-                    "input_schema": {
-                        "type": "object",
-                        "properties": {
-                            "state": {"type": "object", "properties": {}, "additionalProperties": False}
-                        },
-                        "additionalProperties": False,
-                    },
+                    "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
                     "output_schema": {"type": "object", "properties": {}, "additionalProperties": False},
                     "permissions": ["data.write"],
                 },
@@ -2716,7 +2738,9 @@ class RockoAppsHost:
                 (staging / "ui" / "index.html").write_text(
                     _default_starter_html(app_id, name.strip() or app_id), encoding="utf-8"
                 )
-                (staging / "ui" / "app.js").write_text(_default_starter_js(app_id), encoding="utf-8")
+                (staging / "ui" / "app.js").write_text(
+                    _default_starter_js(app_id, save_tool="save_state"), encoding="utf-8"
+                )
                 if tier in (1, 2):
                     (staging / "src").mkdir(parents=True, exist_ok=True)
                     (staging / "src" / "main.py").write_text(_default_starter_py(), encoding="utf-8")
@@ -2807,7 +2831,9 @@ class RockoAppsHost:
                     _default_starter_html(app_id, f"{name.strip() or repo} (Wrapped)"),
                     encoding="utf-8",
                 )
-                (staging / "ui" / "app.js").write_text(_default_starter_js(app_id), encoding="utf-8")
+                (staging / "ui" / "app.js").write_text(
+                    _default_starter_js(app_id, save_tool="save_wrapper_state"), encoding="utf-8"
+                )
                 (staging / "upstream").mkdir(parents=True, exist_ok=True)
                 (staging / "upstream" / "UPSTREAM.json").write_text(
                     json.dumps({"repository": slug, "commit": commit, "url": f"https://github.com/{slug}"}, indent=2)
@@ -2839,6 +2865,8 @@ class RockoAppsHost:
         timeout_seconds: float = DEFAULT_INVOKE_TIMEOUT_S,
     ) -> dict[str, Any]:
         """Single shared execution path for Canvas UI and Rocko/sub-orq/worker agents."""
+        if arguments is not None and not isinstance(arguments, Mapping):
+            raise RockoAppError("apps.invalid_request", "arguments must be a JSON object", status=400)
         args = _thaw_json_value(arguments) if isinstance(arguments, Mapping) else {}
         actor_info = {
             "kind": str((actor or {}).get("kind") or "human"),
@@ -2985,7 +3013,7 @@ class RockoAppsHost:
                     "apps.timeout", f"App tool '{tool}' exceeded timeout", status=504
                 ) from exc
             except Exception:
-                if proc_p.poll() is None:
+                if os.name != "nt" or proc_p.poll() is None:
                     _terminate_pid_group(proc_p.pid, wait_proc=proc_p, grace_s=2.0)
                 raise
             finally:
@@ -3146,6 +3174,8 @@ class RockoAppsHost:
         gpu_vram_mb: int | None = None,
     ) -> dict[str, Any]:
         """Launch a long-running Tier 1/2 Python tool as a concurrent background job with optional GPU lease."""
+        if arguments is not None and not isinstance(arguments, Mapping):
+            raise RockoAppError("apps.invalid_request", "arguments must be a JSON object", status=400)
         args = _thaw_json_value(arguments) if isinstance(arguments, Mapping) else {}
         actor_info = {
             "kind": str((actor or {}).get("kind") or "human"),
@@ -3178,56 +3208,55 @@ class RockoAppsHost:
                     status=409,
                     details={"missing_components": list(comp_res.missing)},
                 )
+            max_allowed_s = float(
+                manifest.resources.max_timeout_seconds
+                if manifest.resources is not None
+                else DEFAULT_BACKGROUND_JOB_TIMEOUT_S
+            )
+            effective_timeout = (
+                max_allowed_s
+                if timeout_seconds is None
+                else max(1.0, min(MAX_BACKGROUND_JOB_TIMEOUT_S, min(max_allowed_s, float(timeout_seconds))))
+            )
+            wants_gpu = (
+                _tool_requires_gpu(manifest, tool_spec)
+                or bool(gpu_device)
+                or bool(gpu_vram_mb and int(gpu_vram_mb) > 0)
+            )
+            if wants_gpu and "gpu.use" not in manifest.permissions:
+                raise RockoAppError(
+                    "apps.permission_denied",
+                    f"App '{app_id}' must declare 'gpu.use' permission to reserve a GPU",
+                    status=403,
+                )
+            manifest_min_vram = int(manifest.resources.min_vram_mb) if manifest.resources else 0
+            min_vram = max(manifest_min_vram, int(gpu_vram_mb)) if gpu_vram_mb is not None else manifest_min_vram
             db_path = app_dir / "data" / "app.sqlite3"
             if not db_path.is_file():
                 _init_app_sqlite(db_path)
-
-        max_allowed_s = float(
-            manifest.resources.max_timeout_seconds
-            if manifest.resources is not None
-            else DEFAULT_BACKGROUND_JOB_TIMEOUT_S
-        )
-        effective_timeout = (
-            max_allowed_s
-            if timeout_seconds is None
-            else max(1.0, min(MAX_BACKGROUND_JOB_TIMEOUT_S, min(max_allowed_s, float(timeout_seconds))))
-        )
-
-        wants_gpu = (
-            _tool_requires_gpu(manifest, tool_spec)
-            or bool(gpu_device)
-            or bool(gpu_vram_mb and int(gpu_vram_mb) > 0)
-        )
-        if wants_gpu and "gpu.use" not in manifest.permissions:
-            raise RockoAppError(
-                "apps.permission_denied",
-                f"App '{app_id}' must declare 'gpu.use' permission to reserve a GPU",
-                status=403,
+            job_id = f"job-{uuid.uuid4().hex[:12]}"
+            handle = _RunningJobHandle(
+                app_id=app_id,
+                job_id=job_id,
+                db_path=db_path,
+                cancel_event=threading.Event(),
+                gpu_lease_id=None,
             )
-        manifest_min_vram = int(manifest.resources.min_vram_mb) if manifest.resources else 0
-        min_vram = max(manifest_min_vram, int(gpu_vram_mb)) if gpu_vram_mb is not None else manifest_min_vram
-        job_id = f"job-{uuid.uuid4().hex[:12]}"
-        handle = _RunningJobHandle(
-            app_id=app_id,
-            job_id=job_id,
-            db_path=db_path,
-            cancel_event=threading.Event(),
-            gpu_lease_id=None,
-        )
-
-        # Atomically check and reserve the concurrency slot before GPU/SQLite I/O
-        # so concurrent start_job bursts cannot slip past MAX_CONCURRENT_APP_JOBS.
-        with self._jobs_lock:
-            if len(self._active_jobs) >= MAX_CONCURRENT_APP_JOBS:
-                raise RockoAppError(
-                    "apps.busy",
-                    f"Maximum concurrent app jobs ({MAX_CONCURRENT_APP_JOBS}) reached",
-                    status=429,
-                )
-            self._active_jobs[job_id] = handle
+            # Reserve the concurrent job slot while still holding self._lock
+            # (strict lock order: self._lock -> self._jobs_lock, matching update/remove)
+            # so a concurrent remove()/update() cannot race between validation and slot reservation.
+            with self._jobs_lock:
+                if len(self._active_jobs) >= MAX_CONCURRENT_APP_JOBS:
+                    raise RockoAppError(
+                        "apps.busy",
+                        f"Maximum concurrent app jobs ({MAX_CONCURRENT_APP_JOBS}) reached",
+                        status=429,
+                    )
+                self._active_jobs[job_id] = handle
 
         reserved_device: str | None = None
         lease_id: str | None = None
+        job_row_created = False
         try:
             if wants_gpu:
                 lease = self._acquire_gpu_lease(
@@ -3251,6 +3280,7 @@ class RockoAppsHost:
                 gpu_lease_id=lease_id,
                 timeout_seconds=effective_timeout,
             )
+            job_row_created = True
 
             cmd, env = self.resolver.build_python_launch(
                 app_dir,
@@ -3271,7 +3301,25 @@ class RockoAppsHost:
             ).encode("utf-8")
             log_path = app_dir / ".rocko" / "logs" / f"{job_id}.log"
             log_path.parent.mkdir(parents=True, exist_ok=True)
-        except Exception:
+        except Exception as exc:
+            if job_row_created:
+                try:
+                    _update_job_row(
+                        db_path,
+                        job_id,
+                        status="failed",
+                        progress_message=(str(exc) or "Job launch setup failed")[:240],
+                        completed=True,
+                        error={
+                            "code": exc.code if isinstance(exc, RockoAppError) else "apps.launch_failed",
+                            "message": (
+                                exc.message if isinstance(exc, RockoAppError) else (str(exc) or "Job launch setup failed")
+                            )[:400],
+                        },
+                        only_active=True,
+                    )
+                except Exception as db_exc:
+                    logger.warning("Failed to mark aborted job %s as failed: %s", job_id, db_exc)
             with self._jobs_lock:
                 self._active_jobs.pop(job_id, None)
             if lease_id:
@@ -3298,7 +3346,6 @@ class RockoAppsHost:
                 with handle.state_lock:
                     if handle.cancel_event.is_set():
                         if not handle.finalized:
-                            handle.finalized = True
                             _update_job_row(
                                 db_path,
                                 job_id,
@@ -3307,10 +3354,10 @@ class RockoAppsHost:
                                 completed=True,
                                 error={"code": "apps.cancelled", "message": cancelled_message},
                             )
+                            handle.finalized = True
                         return
                     if handle.finalized:
                         return
-                    handle.finalized = True
                     _update_job_row(
                         db_path,
                         job_id,
@@ -3322,6 +3369,7 @@ class RockoAppsHost:
                         set_result=set_result,
                         error=error,
                     )
+                    handle.finalized = True
 
             try:
                 if handle.cancel_event.is_set():
@@ -3387,7 +3435,7 @@ class RockoAppsHost:
                     timed_out = True
                     with handle.proc_lock:
                         p = handle.proc
-                        if p is not None and p.poll() is None:
+                        if p is not None and (os.name != "nt" or p.poll() is None):
                             _terminate_pid_group(p.pid, wait_proc=None, grace_s=3.0)
 
                 timer = threading.Timer(effective_timeout, _on_timeout)
@@ -3531,7 +3579,7 @@ class RockoAppsHost:
             finally:
                 if timer is not None:
                     timer.cancel()
-                if proc is not None and proc.poll() is None:
+                if proc is not None and (os.name != "nt" or proc.poll() is None):
                     _terminate_pid_group(proc.pid, wait_proc=proc, grace_s=2.0)
                 if stderr_thread is not None:
                     stderr_thread.join(timeout=2.0)
@@ -3587,11 +3635,10 @@ class RockoAppsHost:
             if not already_finalized:
                 with handle.proc_lock:
                     proc = handle.proc
-                    if proc is not None and proc.poll() is None:
+                    if proc is not None and (os.name != "nt" or proc.poll() is None):
                         _terminate_pid_group(proc.pid, wait_proc=None, grace_s=3.0)
                 with handle.state_lock:
                     if not handle.finalized:
-                        handle.finalized = True
                         updated = _update_job_row(
                             db_path,
                             job_id,
@@ -3600,6 +3647,7 @@ class RockoAppsHost:
                             completed=True,
                             error={"code": "apps.cancelled", "message": "Job cancelled"},
                         )
+                        handle.finalized = True
                     else:
                         updated = _read_job_row(db_path, job_id)
                 return {"ok": True, "app_id": app_id, "cancelled": True, "job": updated}
@@ -4708,7 +4756,7 @@ def _default_starter_html(app_id: str, title: str) -> str:
 """
 
 
-def _default_starter_js(app_id: str) -> str:
+def _default_starter_js(app_id: str, *, save_tool: str = "save_state") -> str:
     return f"""const APP_ID = {json.dumps(app_id)};
 let sessionNonce = null;
 let hostOrigin = "*";
@@ -4760,7 +4808,7 @@ saveBtn.addEventListener("click", () => {{
     app_id: APP_ID,
     session_nonce: sessionNonce,
     request_id: `req-${{Date.now()}}`,
-    tool: "save_state",
+    tool: {json.dumps(save_tool)},
     arguments: {{ note: noteEl.value }},
     expected_revision: stateRevision,
   }}, hostOrigin);

@@ -122,6 +122,15 @@ def _optional_int(value: Any, field: str) -> int | None:
         raise RockoAppError("apps.invalid_request", f"{field} must be an integer") from exc
 
 
+def _optional_arguments_mapping(payload: Mapping[str, Any]) -> Mapping[str, Any]:
+    raw_args = payload.get("arguments")
+    if raw_args is None:
+        return {}
+    if not isinstance(raw_args, Mapping):
+        raise RockoAppError("apps.invalid_request", "arguments must be a JSON object", status=400)
+    return raw_args
+
+
 def build_rocko_apps_application_service_bindings(
     host: RockoAppsHost | None,
 ) -> tuple[ApplicationServiceBinding, ...]:
@@ -384,9 +393,7 @@ def build_rocko_apps_application_service_bindings(
                 return host.invoke(
                     app_id=str(payload.get("app_id") or ""),
                     tool=str(payload.get("tool") or ""),
-                    arguments=payload.get("arguments")
-                    if isinstance(payload.get("arguments"), Mapping)
-                    else {},
+                    arguments=_optional_arguments_mapping(payload),
                     actor=_actor_from_context(context),
                     expected_revision=_optional_int(
                         payload.get("expected_revision"), "expected_revision"
@@ -404,9 +411,7 @@ def build_rocko_apps_application_service_bindings(
                 return host.start_job(
                     app_id=str(payload.get("app_id") or ""),
                     tool=str(payload.get("tool") or ""),
-                    arguments=payload.get("arguments")
-                    if isinstance(payload.get("arguments"), Mapping)
-                    else {},
+                    arguments=_optional_arguments_mapping(payload),
                     actor=_actor_from_context(context),
                     timeout_seconds=timeout_s,
                     gpu_device=(

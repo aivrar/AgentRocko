@@ -37,6 +37,7 @@ own cooldown per route.
 """
 import contextvars
 import json
+import math
 import os
 import threading
 import time
@@ -72,6 +73,9 @@ _NOT_THE_LOGIN = STOP | {"capacity_exhausted", "cli_start_busy", "context_budget
                          "model_unloaded", "output_budget_exhausted", "provider_rate_limited", "request_too_large",
                          "task_timeout"}
 _OUT_STATUS = frozenset({401, 402, 403})
+COOLING_FIELDS = ("cooldown_state", "cooldown_reason", "cooldown_until", "cooldown_seconds",
+                  "cooldown_scope", "cooldown_note", "held_note")
+ROUTE_COOLDOWN_NOTE = "The provider's reset when it named one, otherwise the first wait after a rate limit setting."
 _NOTES = {
     "rate_limited": "The provider reported a rate limit. Use another route, or this one when the wait ends.",
     "repeated_failures": "Calls on this login failed twice in a row. Use another route, or this one when the wait ends.",
@@ -771,9 +775,8 @@ class _JobEnd:
         self.status_code = status_code
 
 
-def _held(provider_id, model=None, origin=None):
-    """(seconds left, reason, scope) of the longest live mark on this login or the asked model; None when nothing
-    holds."""
+def _held_detail(provider_id, model=None, origin=None):
+    """Seconds left, reason, scope, Unix deadline and state of the longest applicable live mark."""
     _refresh()
     now = time.time()
     found = None
@@ -786,8 +789,14 @@ def _held(provider_id, model=None, origin=None):
                     del _rows[key]
                 continue
             if found is None or remaining > found[0]:
-                found = (remaining, row["reason"], "this_login" if _parts(key) is None else "this_model")
+                found = (remaining, row["reason"], "this_login" if _parts(key) is None else "this_model",
+                         row["until"], row["state"])
     return found
+
+
+def _held(provider_id, model=None, origin=None):
+    held = _held_detail(provider_id, model, origin)
+    return None if held is None else held[:3]
 
 
 def note_wait(provider_id, model, until, origin=None, *, owner):
@@ -853,8 +862,8 @@ def out_note(provider_id, model=None, origin=None):
 def held_note(provider_id, model=None, origin=None):
     """While a login (or this route's model) is held, its plain words with the local day and time it is tried
     again. Else None."""
-    held = _held(provider_id, model, origin)
-    return None if held is None else f"{_HELD_WORDS[held[1]]} {local_time(time.time() + held[0])}"
+    held = _held_detail(provider_id, model, origin)
+    return None if held is None else f"{_HELD_WORDS[held[1]]} {local_time(held[3])}"
 
 
 def held_reason(provider_id, model=None, origin=None):
@@ -875,6 +884,33 @@ def only_unreliable(provider_id, model=None, origin=None):
 def left(provider_id, model=None, origin=None):
     held = _held(provider_id, model, origin)
     return 0.0 if held is None else held[0]
+
+
+def cooling_telemetry(row):
+    """Public hold facts. cooldown_until is Unix epoch seconds. Never copy arbitrary status text."""
+    seconds = row.get("cooldown_seconds")
+    if type(seconds) not in (int, float) or not 0 < seconds < math.inf:
+        return {}
+    result = {"cooldown_seconds": seconds}
+    scope, state, reason = (row.get(key) for key in ("cooldown_scope", "cooldown_state", "cooldown_reason"))
+    if scope in ("this_login", "this_model", "this_route"):
+        result["cooldown_scope"] = scope
+    if state in ("cooling", "out"):
+        result["cooldown_state"] = state
+    if isinstance(reason, str) and reason in _NOTES:
+        result.update(cooldown_reason=reason, cooldown_note=_NOTES[reason])
+    elif scope == "this_route":
+        result["cooldown_note"] = ROUTE_COOLDOWN_NOTE
+    until = row.get("cooldown_until")
+    if type(until) in (int, float) and 0 < until < math.inf:
+        try:
+            clock = local_time(until)
+        except (OverflowError, OSError, ValueError):
+            return result
+        result["cooldown_until"] = until
+        if "cooldown_reason" in result:
+            result["held_note"] = f"{_HELD_WORDS[reason]} {clock}"
+    return result
 
 
 def overlay(rows, configured, host=None):
@@ -901,12 +937,12 @@ def overlay(rows, configured, host=None):
                 candidates = [None]
             held = None
             for candidate in candidates:
-                found = _held(provider_id, candidate, route_host)  # Q1: on its own host.
-                if found is not None and (held is None or found[0] > held[0]):
+                found = _held_detail(provider_id, candidate, route_host)  # Q1: on its own host.
+                if found is not None and (held is None or found[3] > held[3]):
                     held = found
         shown.append({**row, 'available_capacity': 0, 'capacity_state': 'saturated',
-                      'cooldown_seconds': round(held[0], 3), 'cooldown_scope': held[2],
-                      'cooldown_note': _NOTES[held[1]],
-                      'held_note': f"{_HELD_WORDS[held[1]]} {local_time(time.time() + held[0])}"}
+                      **cooling_telemetry({'cooldown_seconds': max(0.001, round(held[0], 3)),
+                                           'cooldown_scope': held[2], 'cooldown_reason': held[1],
+                                           'cooldown_until': held[3], 'cooldown_state': held[4]})}
                      if held else row)
     return shown

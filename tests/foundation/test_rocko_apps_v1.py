@@ -1008,3 +1008,270 @@ def test_start_job_releases_reserved_slot_on_gpu_lease_failure(tmp_path: Path):
         assert len(host._active_jobs) == 0
 
 
+def test_non_dict_arguments_rejected_for_invoke_and_start_job(tmp_path: Path) -> None:
+    host = RockoAppsHost(tmp_path / "apps", state_root=tmp_path, auto_seed_manager=True)
+    bindings = {b.capability_id: b for b in build_rocko_apps_application_service_bindings(host)}
+    ctx = ApplicationServiceContext(
+        "req-bad-args",
+        ApplicationPrincipal.internal("capsule/rocko", ("apps:read", "apps:manage")),
+    )
+    for bad_args in (["a"], "str", 123, True):
+        with pytest.raises(ApplicationServiceError) as inv_err:
+            bindings["apps.actions"].handler(
+                ctx,
+                {
+                    "action": "invoke",
+                    "app_id": "rocko-app-manager",
+                    "tool": "save_workspace_state",
+                    "arguments": bad_args,
+                },
+            )
+        assert inv_err.value.code == "apps.invalid_request"
+        assert inv_err.value.status == 400
+
+        with pytest.raises(ApplicationServiceError) as job_err:
+            bindings["apps.actions"].handler(
+                ctx,
+                {
+                    "action": "start_job",
+                    "app_id": "rocko-app-manager",
+                    "tool": "save_workspace_state",
+                    "arguments": bad_args,
+                },
+            )
+        assert job_err.value.code == "apps.invalid_request"
+        assert job_err.value.status == 400
+
+    # Omitted or None arguments remain valid and default cleanly to {}
+    ok_none = bindings["apps.actions"].handler(
+        ctx,
+        {
+            "action": "invoke",
+            "app_id": "rocko-app-manager",
+            "tool": "get_workspace_state",
+            "arguments": None,
+        },
+    )
+    assert ok_none["ok"] is True
+
+
+def test_scaffold_and_wrapped_app_save_state_schema_and_starter_js_parity(tmp_path: Path) -> None:
+    host = RockoAppsHost(tmp_path / "apps", state_root=tmp_path, auto_seed_manager=False)
+
+    host.scaffold_app(app_id="notes-scaffold", name="Notes Scaffold", tier=0)
+    scaf_dir = tmp_path / "apps" / "notes-scaffold"
+    scaf_manifest = json.loads((scaf_dir / "rocko-app.json").read_text(encoding="utf-8"))
+    scaf_save = next(t for t in scaf_manifest["tools"] if t["name"] == "save_state")
+    assert scaf_save["input_schema"]["properties"] == {}
+    scaf_js = (scaf_dir / "ui" / "app.js").read_text(encoding="utf-8")
+    assert 'tool: "save_state"' in scaf_js
+    res_scaf = host.invoke(
+        app_id="notes-scaffold",
+        tool="save_state",
+        arguments={"note": "hello scaffold"},
+        expected_revision=1,
+    )
+    assert res_scaf["ok"] is True
+    assert res_scaf["result"]["note"] == "hello scaffold"
+
+    host.wrap_github_repo(
+        app_id="notes-wrapped",
+        name="Notes Wrapped",
+        repo_url="https://github.com/example/notes-wrapped",
+        upstream_commit="b" * 40,
+    )
+    wrap_dir = tmp_path / "apps" / "notes-wrapped"
+    wrap_manifest = json.loads((wrap_dir / "rocko-app.json").read_text(encoding="utf-8"))
+    wrap_save = next(t for t in wrap_manifest["tools"] if t["name"] == "save_wrapper_state")
+    assert wrap_save["input_schema"]["properties"] == {}
+    wrap_js = (wrap_dir / "ui" / "app.js").read_text(encoding="utf-8")
+    assert 'tool: "save_wrapper_state"' in wrap_js
+    res_wrap = host.invoke(
+        app_id="notes-wrapped",
+        tool="save_wrapper_state",
+        arguments={"note": "hello wrapper"},
+        expected_revision=1,
+    )
+    assert res_wrap["ok"] is True
+    assert res_wrap["result"]["note"] == "hello wrapper"
+
+
+def test_python_bootstrap_ctx_exposes_data_dir_workspace_dir_and_allowed_roots(tmp_path: Path) -> None:
+    import sys
+
+    state_root = tmp_path / "state"
+    ws_dir = state_root / "workspaces"
+    ws_dir.mkdir(parents=True)
+    src = tmp_path / "ctx-probe-src"
+    (src / "ui").mkdir(parents=True)
+    (src / "src").mkdir(parents=True)
+    (src / "ui" / "index.html").write_text("<!doctype html><html><body>ok</body></html>", encoding="utf-8")
+    (src / "src" / "main.py").write_text(
+        "def invoke(tool, arguments, context):\n"
+        "    return {\n"
+        "        'data_dir': context.get('data_dir'),\n"
+        "        'workspace_dir': context.get('workspace_dir'),\n"
+        "        'allowed_roots': context.get('allowed_roots'),\n"
+        "        'db_path': context.get('db_path'),\n"
+        "    }\n",
+        encoding="utf-8",
+    )
+    host_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+    (src / "rocko-app.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "app_id": "ctx-probe",
+                "name": "Context Probe",
+                "version": "0.1.0",
+                "tier": 2,
+                "uses_rocko_components": [],
+                "isolate_from_shared": True,
+                "python": {"version": host_ver, "entrypoint": "src/main.py", "requirements": []},
+                "ui": {"entrypoint": "ui/index.html"},
+                "permissions": ["data.read"],
+                "tools": [
+                    {
+                        "name": "inspect_ctx",
+                        "description": "Inspect invocation context",
+                        "handler": "python",
+                        "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+                        "output_schema": {"type": "object", "properties": {}, "additionalProperties": True},
+                        "permissions": ["data.read"],
+                    }
+                ],
+                "source": {"kind": "local"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    host = RockoAppsHost(state_root / "apps", state_root=state_root, auto_seed_manager=False)
+    plan = host.preflight(source_kind="local", local_path=str(src), principal_id="user")
+    host.install(plan_id=plan["plan_id"], principal_id="user", install_packages=False)
+
+    res = host.invoke(app_id="ctx-probe", tool="inspect_ctx", arguments={})
+    expected_data_dir = str((state_root / "apps" / "ctx-probe" / "data").resolve())
+    assert res["result"]["data_dir"] == expected_data_dir
+    assert res["result"]["workspace_dir"] == expected_data_dir
+    assert res["result"]["allowed_roots"] == [expected_data_dir, str(ws_dir.resolve())]
+
+
+def test_update_and_keep_data_preserve_symlinks_in_data_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import errno
+    import os
+    import shutil
+    from agent_rocko import rocko_apps_host as rah
+
+    host = RockoAppsHost(tmp_path / "apps", state_root=tmp_path, auto_seed_manager=False)
+    src = tmp_path / "sym-app-src"
+    (src / "ui").mkdir(parents=True)
+    (src / "ui" / "index.html").write_text("<!doctype html><html><body>v1</body></html>", encoding="utf-8")
+    manifest = _tier0_manifest("sym-app")
+    (src / "rocko-app.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    plan1 = host.preflight(source_kind="local", local_path=str(src), principal_id="user")
+    host.install(plan_id=plan1["plan_id"], principal_id="user", install_packages=False)
+
+    runtime_dir = tmp_path / "apps" / "sym-app" / "data" / "runtime"
+    runtime_dir.mkdir(parents=True, exist_ok=True)
+    target_file = runtime_dir / "AppRun.real"
+    target_file.write_text("binary", encoding="utf-8")
+    symlink_path = runtime_dir / "AppRun"
+    created_real_symlink = False
+    try:
+        os.symlink("AppRun.real", symlink_path)
+        created_real_symlink = True
+    except OSError:
+        pass
+
+    # Force EXDEV on os.replace(old_data, staged_data) so shutil.copytree fallback runs
+    copytree_calls: list[dict] = []
+    real_copytree = shutil.copytree
+    real_replace = os.replace
+
+    def _spy_copytree(s, d, *args, **kwargs):
+        copytree_calls.append({"src": str(s), "dst": str(d), "symlinks": kwargs.get("symlinks")})
+        return real_copytree(s, d, *args, **kwargs)
+
+    def _exdev_on_data_replace(s, d):
+        if Path(s).name == "data" and Path(d).name == "data":
+            raise OSError(errno.EXDEV, "Invalid cross-device link")
+        return real_replace(s, d)
+
+    monkeypatch.setattr(rah.shutil, "copytree", _spy_copytree)
+    monkeypatch.setattr(rah.os, "replace", _exdev_on_data_replace)
+
+    manifest["version"] = "1.1.0"
+    (src / "rocko-app.json").write_text(json.dumps(manifest), encoding="utf-8")
+    plan2 = host.preflight(source_kind="local", local_path=str(src), principal_id="user")
+    updated = host.update(plan_id=plan2["plan_id"], principal_id="user", install_packages=False)
+    assert updated["version"] == "1.1.0"
+    assert any(c["symlinks"] is True for c in copytree_calls)
+    if created_real_symlink:
+        assert (tmp_path / "apps" / "sym-app" / "data" / "runtime" / "AppRun").is_symlink()
+
+    copytree_calls.clear()
+    removed = host.remove(app_id="sym-app", keep_data=True)
+    assert removed["removed"] is True
+    assert any(c["symlinks"] is True for c in copytree_calls)
+    if created_real_symlink:
+        assert (Path(removed["preserved_data_path"]) / "runtime" / "AppRun").is_symlink()
+
+
+def test_start_job_marks_db_row_failed_on_launch_setup_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = RockoAppsHost(tmp_path / "apps", state_root=tmp_path, auto_seed_manager=False)
+    host.scaffold_app(app_id="launch-fail-app", name="Launch Fail", tier=2, isolate_from_shared=True)
+
+    def _boom(*args, **kwargs):
+        raise RockoAppError("apps.launch_broken", "Simulated launch failure", status=500)
+
+    monkeypatch.setattr(host.resolver, "build_python_launch", _boom)
+
+    with pytest.raises(RockoAppError) as exc:
+        host.start_job(app_id="launch-fail-app", tool="run_action", arguments={"payload": "hi"})
+    assert exc.value.code == "apps.launch_broken"
+
+    jobs = host.list_jobs(app_id="launch-fail-app")["jobs"]
+    assert len(jobs) == 1
+    assert jobs[0]["status"] == "failed"
+    assert jobs[0]["error"]["code"] == "apps.launch_broken"
+    with host._jobs_lock:
+        assert len(host._active_jobs) == 0
+
+
+def test_terminate_pid_group_posix_always_sigkills_even_after_leader_exit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import signal as _sig
+    from agent_rocko import rocko_apps_host as rah
+
+    sent_signals: list[tuple[int, int]] = []
+    monkeypatch.setattr(rah.os, "name", "posix")
+    monkeypatch.setattr(rah.os, "getpgrp", lambda: 100, raising=False)
+    monkeypatch.setattr(
+        rah.os,
+        "getpgid",
+        lambda _pid: (_ for _ in ()).throw(ProcessLookupError("leader gone")),
+        raising=False,
+    )
+
+    def _fake_killpg(pgid: int, sig: int) -> None:
+        sent_signals.append((pgid, sig))
+        if sig == 0:
+            raise ProcessLookupError("no members left")
+
+    monkeypatch.setattr(rah.os, "killpg", _fake_killpg, raising=False)
+    sigkill = getattr(_sig, "SIGKILL", 9)
+    monkeypatch.setattr(rah.signal, "SIGKILL", sigkill, raising=False)
+
+    rah._terminate_pid_group(4242, wait_proc=None, grace_s=0.1)
+    assert (4242, _sig.SIGTERM) in sent_signals
+    assert (4242, sigkill) in sent_signals
+
+
+

@@ -28,6 +28,7 @@ from .inference_fleet_status import (
     _bounded_row,
     _encoded_size,
 )
+from .model_route_cooling import COOLING_FIELDS
 
 
 # The whole answer to a model, measured. The mediated envelope adds a few hundred bytes; the model limit is 64 KiB.
@@ -307,7 +308,8 @@ def _model_selection_route_short(row, _answer):
         "route_ref", "display_name", "provider_id", "model", "privacy", "supported_roles",
         "context_tokens", "capacity", "usage_policy", "reasoning_effort", "capacity_state",
         "available_capacity", "recommended", "account_access", "chat_window_message",
-        "chat_window_caution", "built_in_default",
+        "chat_window_caution", "built_in_default", "capacity_group", "active_invocation_count",
+        "shared_login_active_count", *COOLING_FIELDS,
     ))
 
 

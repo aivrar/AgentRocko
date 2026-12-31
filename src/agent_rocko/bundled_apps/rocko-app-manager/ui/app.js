@@ -20,6 +20,8 @@ const MAX_TOOL_SUMMARY_LEN = 220;
 const MAX_VERSION_LEN = 32;
 const MAX_UPSTREAM_REPO_LEN = 200;
 const MAX_WORKSPACE_NOTE_LEN = 4000;
+const MAX_POST_MESSAGE_BYTES = 262144;
+const INVOKE_TIMEOUT_MS = 30000;
 
 const CATALOG_CATEGORIES = [
   "All",
@@ -36,7 +38,7 @@ const OFFICIAL_APPS = [
     id: "rocko-daw",
     name: "Rocko DAW",
     repo: "aivrar/rocko-daw",
-    version: "0.4.2",
+    version: "0.4.4",
     tier: 2,
     category: "Creative & Media",
     isNew: false,
@@ -47,7 +49,7 @@ const OFFICIAL_APPS = [
     id: "rocko-3d-studio",
     name: "Rocko 3D Studio",
     repo: "aivrar/rocko-3d-studio",
-    version: "0.4.3",
+    version: "0.4.5",
     tier: 2,
     category: "Creative & Media",
     isNew: false,
@@ -58,7 +60,7 @@ const OFFICIAL_APPS = [
     id: "rocko-cad-studio",
     name: "Rocko CAD Studio",
     repo: "aivrar/rocko-cad-studio",
-    version: "0.3.3",
+    version: "0.3.5",
     tier: 2,
     category: "Creative & Media",
     isNew: false,
@@ -69,7 +71,7 @@ const OFFICIAL_APPS = [
     id: "rocko-game-studio",
     name: "Rocko Game Studio",
     repo: "aivrar/rocko-game-studio",
-    version: "0.3.4",
+    version: "0.3.6",
     tier: 2,
     category: "Creative & Media",
     isNew: false,
@@ -80,7 +82,7 @@ const OFFICIAL_APPS = [
     id: "rocko-motion-studio",
     name: "Rocko Motion Studio",
     repo: "aivrar/rocko-motion-studio",
-    version: "0.3.5",
+    version: "0.3.7",
     tier: 2,
     category: "Creative & Media",
     isNew: false,
@@ -91,7 +93,7 @@ const OFFICIAL_APPS = [
     id: "rocko-talking-studio",
     name: "Rocko Talking Studio",
     repo: "aivrar/rocko-talking-studio",
-    version: "0.3.3",
+    version: "0.3.4",
     tier: 2,
     category: "Creative & Media",
     isNew: false,
@@ -102,7 +104,7 @@ const OFFICIAL_APPS = [
     id: "rocko-image-studio",
     name: "Rocko Image Studio",
     repo: "aivrar/rocko-image-studio",
-    version: "0.1.0",
+    version: "0.1.1",
     tier: 2,
     category: "Creative & Media",
     isNew: true,
@@ -113,7 +115,7 @@ const OFFICIAL_APPS = [
     id: "rocko-video-studio",
     name: "Rocko Video Studio",
     repo: "aivrar/rocko-video-studio",
-    version: "0.1.0",
+    version: "0.1.1",
     tier: 2,
     category: "Creative & Media",
     isNew: true,
@@ -126,7 +128,7 @@ const OFFICIAL_APPS = [
     id: "rocko-deck-studio",
     name: "Rocko Deck Studio",
     repo: "aivrar/rocko-deck-studio",
-    version: "0.1.0",
+    version: "0.1.1",
     tier: 2,
     category: "Knowledge & Docs",
     isNew: true,
@@ -137,7 +139,7 @@ const OFFICIAL_APPS = [
     id: "rocko-web-studio",
     name: "Rocko Web Studio",
     repo: "aivrar/rocko-web-studio",
-    version: "0.1.0",
+    version: "0.1.1",
     tier: 2,
     category: "Knowledge & Docs",
     isNew: true,
@@ -148,7 +150,7 @@ const OFFICIAL_APPS = [
     id: "rocko-board-studio",
     name: "Rocko Board Studio",
     repo: "aivrar/rocko-board-studio",
-    version: "0.1.0",
+    version: "0.1.1",
     tier: 2,
     category: "Knowledge & Docs",
     isNew: true,
@@ -161,7 +163,7 @@ const OFFICIAL_APPS = [
     id: "rocko-research-studio",
     name: "Rocko Research Studio",
     repo: "aivrar/rocko-research-studio",
-    version: "0.1.0",
+    version: "0.1.1",
     tier: 2,
     category: "Data & Research",
     isNew: true,
@@ -172,7 +174,7 @@ const OFFICIAL_APPS = [
     id: "rocko-data-studio",
     name: "Rocko Data Studio",
     repo: "aivrar/rocko-data-studio",
-    version: "0.1.0",
+    version: "0.1.1",
     tier: 2,
     category: "Data & Research",
     isNew: true,
@@ -185,7 +187,7 @@ const OFFICIAL_APPS = [
     id: "rocko-app-manager",
     name: "Rocko App Manager",
     repo: "aivrar/rocko-app-manager",
-    version: "1.3.0",
+    version: "1.3.1",
     tier: 0,
     category: "Dev & Ops",
     isNew: false,
@@ -196,7 +198,7 @@ const OFFICIAL_APPS = [
     id: "rocko-code-ide",
     name: "Rocko Code IDE",
     repo: "aivrar/rocko-code-ide",
-    version: "0.1.4",
+    version: "0.1.6",
     tier: 2,
     category: "Dev & Ops",
     isNew: false,
@@ -207,7 +209,7 @@ const OFFICIAL_APPS = [
     id: "rocko-torrent",
     name: "Rocko Torrent",
     repo: "aivrar/rocko-torrent",
-    version: "0.1.5",
+    version: "0.1.7",
     tier: 2,
     category: "Dev & Ops",
     isNew: false,
@@ -218,7 +220,7 @@ const OFFICIAL_APPS = [
     id: "rocko-flow-studio",
     name: "Rocko Flow Studio",
     repo: "aivrar/rocko-flow-studio",
-    version: "0.1.0",
+    version: "0.1.1",
     tier: 2,
     category: "Dev & Ops",
     isNew: true,
@@ -229,7 +231,7 @@ const OFFICIAL_APPS = [
     id: "rocko-command-center",
     name: "Rocko Command Center",
     repo: "aivrar/rocko-command-center",
-    version: "0.1.0",
+    version: "0.1.1",
     tier: 2,
     category: "Dev & Ops",
     isNew: true,
@@ -240,7 +242,7 @@ const OFFICIAL_APPS = [
     id: "rocko-api-studio",
     name: "Rocko API Studio",
     repo: "aivrar/rocko-api-studio",
-    version: "0.1.0",
+    version: "0.1.1",
     tier: 2,
     category: "Dev & Ops",
     isNew: true,
@@ -253,7 +255,7 @@ const OFFICIAL_APPS = [
     id: "rocko-lora-studio",
     name: "Rocko LoRA Studio",
     repo: "aivrar/rocko-lora-studio",
-    version: "0.3.0",
+    version: "0.3.1",
     tier: 2,
     category: "AI & Training",
     isNew: false,
@@ -264,7 +266,7 @@ const OFFICIAL_APPS = [
     id: "rocko-train-studio",
     name: "Rocko Train Studio",
     repo: "aivrar/rocko-train-studio",
-    version: "0.2.4",
+    version: "0.2.6",
     tier: 2,
     category: "AI & Training",
     isNew: false,
@@ -275,7 +277,7 @@ const OFFICIAL_APPS = [
     id: "rocko-model-arena",
     name: "Rocko Model Arena",
     repo: "aivrar/rocko-model-arena",
-    version: "0.1.1",
+    version: "0.2.1",
     tier: 2,
     category: "AI & Training",
     isNew: false,
@@ -296,6 +298,7 @@ let stateRevision = 1;
 const inFlightInvokes = new Map();
 const mutationQueue = [];
 let activeRequestId = null;
+let activeRequestTimer = null;
 let requestSeq = 0;
 let currentState = {
   pinned_apps: ["rocko-app-manager"],
@@ -414,6 +417,34 @@ function setAllStatuses(text) {
   if (catalogStatusLine) catalogStatusLine.textContent = text;
 }
 
+function utf8ByteLength(str) {
+  if (typeof TextEncoder === "function") {
+    return new TextEncoder().encode(str).length;
+  }
+  let bytes = 0;
+  for (let i = 0; i < str.length; i += 1) {
+    const code = str.charCodeAt(i);
+    if (code <= 0x7f) {
+      bytes += 1;
+    } else if (code <= 0x7ff) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+      bytes += 4;
+      i += 1;
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+function clearActiveRequestTimer() {
+  if (activeRequestTimer !== null) {
+    clearTimeout(activeRequestTimer);
+    activeRequestTimer = null;
+  }
+}
+
 function drainMutationQueue() {
   if (!sessionNonce || activeRequestId !== null) return;
   while (mutationQueue.length > 0 && activeRequestId === null) {
@@ -423,30 +454,55 @@ function drainMutationQueue() {
       continue;
     }
     const requestId = nextRequestId();
+    const payload = {
+      protocol: "rocko-app-bridge",
+      version: 1,
+      type: "app.invoke",
+      app_id: APP_ID,
+      session_nonce: sessionNonce,
+      request_id: requestId,
+      tool: job.tool,
+      arguments: args,
+      expected_revision: stateRevision,
+    };
+    let serialized = "";
+    try {
+      serialized = JSON.stringify(payload);
+    } catch (err) {
+      setAllStatuses(`Error: ${(err && err.message) || "Could not serialize message for Rocko host."}`);
+      continue;
+    }
+    const payloadBytes = utf8ByteLength(serialized);
+    if (payloadBytes > MAX_POST_MESSAGE_BYTES) {
+      setAllStatuses(
+        `Error: Outgoing payload (${payloadBytes} bytes) exceeds the 256 KiB (${MAX_POST_MESSAGE_BYTES} bytes) Rocko bridge limit. Remove or shorten saved items before retrying.`
+      );
+      continue;
+    }
     inFlightInvokes.set(requestId, job.tool);
     activeRequestId = requestId;
     const pendingText = job.tool === "reset_workspace_state" ? "Resetting..." : "Saving...";
     setAllStatuses(pendingText);
     try {
-      window.parent.postMessage(
-        {
-          protocol: "rocko-app-bridge",
-          version: 1,
-          type: "app.invoke",
-          app_id: APP_ID,
-          session_nonce: sessionNonce,
-          request_id: requestId,
-          tool: job.tool,
-          arguments: args,
-          expected_revision: stateRevision,
-        },
-        hostOrigin
-      );
+      window.parent.postMessage(payload, hostOrigin);
     } catch (err) {
       inFlightInvokes.delete(requestId);
       activeRequestId = null;
+      clearActiveRequestTimer();
       setAllStatuses(`Error: ${(err && err.message) || "Could not post message to Rocko host."}`);
       continue;
+    }
+    clearActiveRequestTimer();
+    activeRequestTimer = setTimeout(() => {
+      if (activeRequestId !== requestId) return;
+      activeRequestTimer = null;
+      inFlightInvokes.delete(requestId);
+      activeRequestId = null;
+      setAllStatuses("Error: Timed out waiting for Rocko host reply. Please retry.");
+      drainMutationQueue();
+    }, INVOKE_TIMEOUT_MS);
+    if (activeRequestTimer && typeof activeRequestTimer.unref === "function") {
+      activeRequestTimer.unref();
     }
     break;
   }
@@ -1347,6 +1403,10 @@ for (const btn of recipeButtons) {
     if (activeRecipe === "blank-ui") {
       bIsolate.checked = false;
       if (bSourceBuilds) bSourceBuilds.checked = false;
+      setCheckedValues(bComponentsBox, []);
+      const perms = new Set(getCheckedValues(bPermsBox));
+      perms.delete("component.use");
+      setCheckedValues(bPermsBox, Array.from(perms));
       resetHiddenResourceControls();
     } else if (activeRecipe === "creative-shared") {
       bIsolate.checked = false;
@@ -1358,11 +1418,12 @@ for (const btn of recipeButtons) {
         setCheckedValues(bComponentsBox, ["tts.core"]);
       }
     } else if (activeRecipe === "wrap-github" || activeRecipe === "custom-python") {
-      if (!parseRequirements(bReqs.value).length && !getCheckedValues(bComponentsBox).length) {
+      setCheckedValues(bComponentsBox, []);
+      const perms = new Set(getCheckedValues(bPermsBox));
+      perms.delete("component.use");
+      setCheckedValues(bPermsBox, Array.from(perms));
+      if (!parseRequirements(bReqs.value).length) {
         bIsolate.checked = true;
-      }
-      if (bIsolate.checked) {
-        setCheckedValues(bComponentsBox, []);
       }
     }
     renderBuilder();
@@ -1582,6 +1643,7 @@ window.addEventListener("message", (event) => {
     inFlightInvokes.clear();
     mutationQueue.length = 0;
     activeRequestId = null;
+    clearActiveRequestTimer();
     stateRevision = msg.state_revision || 1;
     currentState = normalizeState(msg.initial_state);
     recentActivity = Array.isArray(msg.recent_activity) ? msg.recent_activity : [];
@@ -1597,7 +1659,10 @@ window.addEventListener("message", (event) => {
     if (!requestId || !inFlightInvokes.has(requestId)) return;
     const invokedTool = inFlightInvokes.get(requestId) || msg.tool || "";
     inFlightInvokes.delete(requestId);
-    if (activeRequestId === requestId) activeRequestId = null;
+    if (activeRequestId === requestId) {
+      activeRequestId = null;
+      clearActiveRequestTimer();
+    }
     stateRevision = msg.state_revision || stateRevision;
     const wasReset = invokedTool === "reset_workspace_state";
     currentState = normalizeState(msg.result, { isReset: wasReset });
@@ -1627,10 +1692,14 @@ window.addEventListener("message", (event) => {
     if (requestId) {
       if (!inFlightInvokes.has(requestId)) return;
       inFlightInvokes.delete(requestId);
-      if (activeRequestId === requestId) activeRequestId = null;
+      if (activeRequestId === requestId) {
+        activeRequestId = null;
+        clearActiveRequestTimer();
+      }
     } else if (activeRequestId !== null) {
       inFlightInvokes.delete(activeRequestId);
       activeRequestId = null;
+      clearActiveRequestTimer();
     }
     setAllStatuses(`Error: ${msg.message || msg.code}`);
     if (msg.code !== "apps.revision_conflict") {

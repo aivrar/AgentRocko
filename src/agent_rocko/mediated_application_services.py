@@ -3169,8 +3169,9 @@ def _available_routes_page(value, after_route_ref='', *, capacity_snapshot=False
     fields = {'route_ref','provider_id','model','privacy','transport','supported_roles',
               'context_tokens','context_budget_source','reasoning_effort','capacity','display_name','usage_policy'}
     if capacity_snapshot:
+        from .model_route_cooling import COOLING_FIELDS
         fields |= {'capacity_group', 'available_capacity', 'capacity_state', 'active_invocation_count',
-                   'shared_login_active_count', 'recommended', 'shared_sign_in', 'account_access'}
+                   'shared_login_active_count', 'recommended', 'shared_sign_in', 'account_access', *COOLING_FIELDS}
     choices = sorted(({k:v for k,v in row.items() if k in fields} for row in rows),
                      key=lambda row:row['route_ref'])
     if len({row['route_ref'] for row in choices}) != len(choices):

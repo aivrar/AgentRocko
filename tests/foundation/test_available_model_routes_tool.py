@@ -68,6 +68,14 @@ def test_new_compact_inventory_shows_shared_busy_capacity_without_private_fields
     assert new['result_view'] == 'available_routes_v2'
 
 
+def test_capacity_inventory_v2_preserves_cooling_v1_unchanged():
+    hold = dict(cooldown_seconds=30, cooldown_until=1800000000, cooldown_state='out', cooldown_reason='limit',
+                cooldown_scope='this_model', cooldown_note='Wait', held_note='Until 12:00')
+    value = {'routes': [dict(route_ref='endpoint:a', capacity_state='saturated', **hold)]}
+    assert _available_routes_page(value)['routes'] == [{'route_ref': 'endpoint:a'}]
+    assert hold.items() <= _available_routes_page(value, capacity_snapshot=True)['routes'][0].items()
+
+
 def test_new_inventory_handler_exposes_live_snapshot_without_dispatch(tmp_path):
     calls = []
     row = {'route_ref':'model-route:cli/grok', 'model':'grok', 'capacity':1, 'display_name':'Grok \u00b7 model',

@@ -963,7 +963,8 @@ _EDIT = 'open("app.py", "w").write("print(\'two\')\\n")  # The job\'s work: a re
 assert _READ in FAKE_CLI and _EDIT in FAKE_CLI
 CLI = FAKE_CLI.replace(_READ, (
     'import os, subprocess\n'
-    'scenario, _, count = sys.stdin.read().strip().splitlines()[-1].partition(":")  # The assignment is the last line.'
+    'assignment = sys.stdin.read().split("The assignment and evidence from AR:\\n")[-1]\n'
+    'scenario, _, count = assignment.strip().splitlines()[0].partition(":")'
 )).replace(_EDIT, (
     'before = open("app.py").read()\n'
     'os.makedirs(os.path.expanduser("~/.codex"), exist_ok=True)  # The private home: a stand-in file, not a login.\n'

@@ -210,7 +210,7 @@ test("the mounted composer immediately disables the draft and Send when the revi
   const input = { value: "Keep this draft" };
   const send = {};
   const context = vm.createContext({
-    applicationClient: client, disposed: false, suspended: false, starterPending: false,
+    applicationClient: client, disposed: false, suspended: false, starterPending: false, permissionSavePending: false,
     promptBytes: () => 15, input, send, previewOrigins: {checkValidity: () => true},
     latest: {retained: true, sendAllowed: true}, capsule: {capsuleId: "rocko"},
     elements: {connectionNotice: {hidden: true}}, CONVERSATION_CLIENT_LIMITS: {maxPromptBytes: 49152},

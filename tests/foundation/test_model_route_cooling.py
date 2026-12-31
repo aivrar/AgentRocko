@@ -86,3 +86,37 @@ def test_the_wait_ends():
 def test_nothing_cooling_leaves_the_rows_alone():
     rows = statuses()
     assert cooling.overlay(rows, lambda: pytest.fail('no need to read routes')) is rows
+
+
+def test_overlay_preserves_exact_cooling_reason_state_and_deadline(monkeypatch):
+    monkeypatch.setattr(time, 'time', lambda: 1000)
+    cooling._rows['hosted'] = dict(until=1300.125, state='cooling', reason='repeated_failures')
+    row = cooling.overlay([status_row()], lambda: ROUTES)[0]
+    assert row['available_capacity'] == 0 and row['capacity_state'] == 'saturated'
+    assert row['cooldown_until'] == 1300.125 and row['cooldown_seconds'] == 300.125
+    assert row['cooldown_state'] == 'cooling' and row['cooldown_reason'] == 'repeated_failures'
+    assert row['cooldown_scope'] == 'this_login' and row['held_note'] == cooling.held_note('hosted')
+    assert row['cooldown_note'] == cooling._NOTES['repeated_failures']
+
+
+def test_overlay_uses_longest_matching_mark_and_its_own_reason(monkeypatch):
+    monkeypatch.setattr(time, 'time', lambda: 1000)
+    cooling._rows['hosted'] = dict(until=1030, state='cooling', reason='rate_limited')
+    cooling._rows[cooling._model_key('hosted', None, 'wire')] = dict(until=1090, state='out', reason='limit')
+    row = cooling.overlay([status_row(wire_model='wire', resolved_model='other')], lambda: ROUTES)[0]
+    assert row['cooldown_scope'] == 'this_model' and row['cooldown_reason'] == 'limit'
+    assert row['cooldown_state'] == 'out' and row['cooldown_until'] == 1090 and row['cooldown_seconds'] == 90
+
+
+def test_expired_mark_with_strikes_has_no_cooling_telemetry():
+    cooling._rows['hosted'] = dict(until=1, state='cooling', reason='rate_limited', strikes=2)
+    assert cooling.overlay([status_row()], lambda: ROUTES) == [status_row()]
+    assert cooling._rows['hosted']['strikes'] == 2
+
+
+def test_submillisecond_live_hold_remains_valid_for_fleet(monkeypatch):
+    monkeypatch.setattr(time, 'time', lambda: 1000)
+    cooling._rows['hosted'] = dict(until=1000.0002, state='cooling', reason='rate_limited')
+    rows = cooling.overlay([status_row()], lambda: ROUTES)
+    assert rows[0]['cooldown_seconds'] == 0.001
+    assert _model_route_statuses(rows)['endpoint:free']['available_capacity'] == 0

@@ -182,10 +182,55 @@ function mountConversation(t, initial, { review = null, answerMinutes = undefine
   const allByKey = (key) => all().filter((n) => n.dataset.focusKey === key);
   const publish = (next) => { state = next; subscriber(state); };
   const tick = () => { for (const fn of [...timers]) fn(); };
-  return { doc, Element, find, byKey, allByKey, calls, publish, timers, tick, clock };
+  return { client, doc, Element, find, byKey, allByKey, calls, publish, timers, tick, clock };
 }
 
 const copyOf = (h) => h.find((n) => n.className === "conversation-approval-copy").textContent;
+
+test("a pending permission save blocks Send and Queue until the confirmed level is applied", async (t) => {
+  const idle = pausedState({ phase: "ready", turns: [], composerDraft: "hello", executionPolicyDraft: { mode: "full_auto" } });
+  const h = mountConversation(t, idle);
+  const mode = h.byKey("conversation.execution-mode");
+  const send = h.byKey("conversation.send");
+  let confirm, applied;
+  h.client.savePermissionLevel = () => new Promise(resolve => { confirm = resolve; });
+  h.client.usePermissionLevel = (_handle, level) => { applied = level; assert.ok(send.disabled); };
+  mode.value = "read_only";
+  mode.fire("change");
+  const submit = () => h.find(n => n.className === "conversation-composer").fire("submit", { preventDefault() {} });
+  assert.ok(send.disabled);
+  submit();
+  h.publish({ ...idle, sendAllowed: false, queueAllowed: true });
+  assert.ok(send.disabled);
+  submit();
+  confirm();
+  await flush();
+  assert.equal(applied, "read_only");
+  assert.equal(send.disabled, false);
+  assert.equal(send.textContent, "Queue");
+});
+
+test("held message controls protect another draft and allow recovery or discard", (t) => {
+  for (const action of ["recover", "discard"]) {
+    const idle = pausedState({ phase: "ready", turns: [], composerDraft: "C" });
+    const h = mountConversation(t, { ...idle, sendAllowed: false, followUp: { state: "held", slotId: "b", prompt: "B" } });
+    const input = h.byKey("conversation.prompt");
+    const recover = h.find(n => n.textContent === "Recover held message");
+    const discard = h.find(n => n.textContent === "Discard held message");
+    assert.ok(!recover.hidden && !discard.hidden);
+    recover.click();
+    assert.equal(input.value, "C");
+    h.client.followUpAction = (_handle, id, choice) => {
+      assert.deepEqual([id, choice], ["b", action]);
+      h.publish(idle);
+      return "B";
+    };
+    if (action === "recover") { input.value = ""; input.fire("input"); recover.click(); }
+    else discard.click();
+    assert.equal(input.value, action === "recover" ? "B" : "C");
+    assert.equal(h.byKey("conversation.send").disabled, false);
+  }
+});
 
 // --- P1-1 / P2-1 --------------------------------------------------------------------------------------------------
 
@@ -202,7 +247,7 @@ test("P1-1/P2-1: the line by Send says what Send does while a card waits", () =>
       CONVERSATION_CLIENT_LIMITS: { maxPromptBytes: 49152 }, setupChatBridge: { peek: () => null },
       capsule: { capsuleId: "rocko", name: "Rocko" }, elements: { connectionNotice: { hidden: true } },
       byteCount: { classList: { toggle() {} } }, applicationClient: { isUiOutdated: () => false },
-      disposed: false, suspended: false, starterPending: false, tokenVault: { isOpen: () => false, render() {} } });
+      disposed: false, suspended: false, starterPending: false, permissionSavePending: false, tokenVault: { isOpen: () => false, render() {} } });
     vm.runInContext(source.slice(start, end + 5) + "\nupdateComposer();", context);
     return controls.help.textContent;
   };

@@ -496,3 +496,29 @@ def test_selection_exposes_only_safe_current_capacity_observation(tmp_path):
     assert result[0]['capacity_group'].startswith('cli-') and 'profile' not in result[0] and 'credential_ref' not in result[0]
     assert 'available_capacity' not in result[1] and 'capacity_state' not in result[1]
     assert not a.requests and not b.requests
+
+
+def test_selection_distinguishes_idle_cooling_from_busy_saturation(tmp_path):
+    fabric, *_ = setup(tmp_path)
+    saturated = dict(available_capacity=0, capacity_state='saturated')
+    hold = dict(cooldown_scope='this_login', cooldown_state='cooling', cooldown_reason='repeated_failures',
+                cooldown_seconds=30.25, cooldown_until=1800000000.25)
+    fabric.model_route_execution_resolver.route_statuses = lambda: [
+        dict(saturated, route_ref='endpoint:a', active_invocation_count=0, shared_login_active_count=0, **hold),
+        dict(saturated, route_ref='endpoint:b', active_invocation_count=1)]
+    idle, busy = selection_status(fabric, 'rocko')['routes']
+    assert idle['capacity_state'] == busy['capacity_state'] == 'saturated'
+    assert hold.items() <= idle.items() and idle['cooldown_note'] and idle['held_note']
+    assert not hold.keys() & busy.keys() and 'held_note' not in busy
+
+
+def test_selection_cooling_metadata_does_not_expose_private_status_fields(tmp_path):
+    fabric, *_ = setup(tmp_path)
+    fabric.model_route_execution_resolver.route_statuses = lambda: [
+        dict(route_ref='endpoint:a', cooldown_seconds=12, cooldown_until=float('inf'), cooldown_state='private',
+             cooldown_reason='private', cooldown_scope='private', cooldown_note='private', held_note='private',
+             credential_ref='private', endpoint='private', profile='private'),
+        dict(route_ref='endpoint:b', cooldown_seconds=True, cooldown_until=1234, cooldown_state='cooling')]
+    first, second = selection_status(fabric, 'rocko')['routes']
+    assert 'private' not in str(first) and 'cooldown_until' not in first
+    assert 'cooldown_seconds' not in second and 'cooldown_state' not in second

@@ -111,7 +111,7 @@ test('the line by Send says why it is waiting while a reply runs, and only then'
       CONVERSATION_CLIENT_LIMITS:{maxPromptBytes:49152}, setupChatBridge:{peek:() => null},
       capsule:{capsuleId:'rocko',name:'Rocko'}, elements:{connectionNotice:{hidden:true}},
       byteCount:{classList:{toggle() {}}}, applicationClient:{isUiOutdated:() => false},
-      disposed:false, suspended:false, starterPending:false, tokenVault:{isOpen:() => false, render() {}}});
+      disposed:false, suspended:false, starterPending:false, permissionSavePending:false, tokenVault:{isOpen:() => false, render() {}}});
     vm.runInContext(source.slice(start, end + 5) + '\nupdateComposer();', context);
     return controls.help.textContent;
   };
@@ -138,7 +138,7 @@ test('visible execution mode follows the one-message permission reset and next d
     CONVERSATION_CLIENT_LIMITS:{maxPromptBytes:49152}, setupChatBridge:{peek:() => null},
     capsule:{capsuleId:'rocko'}, elements:{connectionNotice:{hidden:true}},
     byteCount:{classList:{toggle() {}}}, applicationClient:{isUiOutdated:() => false},
-    disposed:false, suspended:false, starterPending:false, tokenVault:{isOpen:() => false, render() {}}});
+    disposed:false, suspended:false, starterPending:false, permissionSavePending:false, tokenVault:{isOpen:() => false, render() {}}});
   vm.runInContext(source.slice(start, end + 5) + '\nupdateComposer();', context);
   assert.equal(controls.executionMode.value, 'approval_guided');
   assert.equal(controls.automaticLimit.hidden, true);

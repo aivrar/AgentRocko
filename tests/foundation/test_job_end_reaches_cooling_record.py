@@ -11,7 +11,6 @@ stand-in CLI has none.
 """
 from __future__ import annotations
 
-import sys
 import time
 from types import SimpleNamespace as NS
 
@@ -23,10 +22,10 @@ from agent_rocko import model_route_cooling as cooling
 from agent_rocko.cli_job_sandbox import SandboxUnavailable
 from .test_cli_route_spread import CODEX, GROK, RUNTIME, _routes, _statuses
 from .test_job_stop_keeps_work import (  # noqa: F401  (the fixtures are used by name)
-    CLI, _fresh_lock_proof, _real, _runs, project_area, stand_in)
+    _fresh_lock_proof, _real, _runs, project_area, stand_in)
 from .test_job_vouched_limit import SANDBOX
 
-ENDS = CLI + r'''
+ENDS = r'''
 if scenario == "limit":            # The provider's rate limit, named in a line; the watch stops the job.
     out(type="error", code="rate_limit_exceeded", message="slow down")
     time.sleep(30)
@@ -34,7 +33,7 @@ if scenario == "signed_out":
     out(type="error", code="invalid_api_key", message="sign in again")
     time.sleep(30)
 if scenario == "done":
-    out(type="item.completed", item={{"id": "m", "type": "agent_message", "text": "done"}})
+    out(type="item.completed", item={"id": "m", "type": "agent_message", "text": "done"})
     sys.exit(0)
 if scenario == "dies":             # Ends with an error and names nothing.
     sys.exit(3)
@@ -53,7 +52,9 @@ def record(monkeypatch):
 def route(stand_in, monkeypatch):
     """The worker step on a Codex route whose run_job is the real one."""
     from agent_rocko.gateway_cli_routes import _CliExecutor
-    stand_in.fake.write_text(ENDS.format(python=sys.executable))
+    # Keep the fixture's interpreter under /usr, visible inside the job sandbox.
+    with stand_in.fake.open("a") as script:
+        script.write(ENDS)
     run, _ = _real(stand_in, monkeypatch)
     cli = run.__closure__ and next(cell.cell_contents for cell in run.__closure__
                                    if isinstance(cell.cell_contents, _CliExecutor))

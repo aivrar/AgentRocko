@@ -16,6 +16,7 @@ from .bounded_json import loads_bounded_json
 from .endpoint_configuration import normalize_endpoint_configurations, normalize_endpoint_transport
 from .lm_studio_transport import LMStudioWindowsBridge
 from .log_failure_note import note_failure
+from .model_route_cooling import ROUTE_COOLDOWN_NOTE
 from .route_call_line import RouteCallLine
 from .model_provider import ModelProviderError, ModelRoute, ModelRouteBusy, OpenAICompatibleModelAdapter
 
@@ -455,8 +456,8 @@ class _PoolExecutor:
                 "capacity_state": "available" if available else "saturated",
                 **({'rate_limits': dict(self.adapter.rate_limit_observation)}
                    if hasattr(self.adapter, 'rate_limit_observation') else {}),
-                **({'cooldown_seconds': round(cooldown, 3), 'cooldown_scope': 'this_route',
-                    'cooldown_note': 'The provider\'s reset when it named one, otherwise the first wait after a rate limit setting.'}
+                **({'cooldown_seconds': max(0.001, round(cooldown, 3)), 'cooldown_scope': 'this_route',
+                    'cooldown_note': ROUTE_COOLDOWN_NOTE}
                    if cooldown else {}),
                 **_account_note(getattr(self.route, 'provider_id', None))}
 

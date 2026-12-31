@@ -12,6 +12,7 @@ from .chat_activity import model_activity_identity
 from .harness_event_store import HarnessEventSpec, session_stream_id
 from .log_failure_note import note_failure
 from .model_request_context import freeze_route_bytes_per_token, route_bytes_per_token
+from .model_route_cooling import cooling_telemetry
 from .route_limits import DEFAULT_BYTES_PER_TOKEN, valid_bytes_per_token
 
 PIN_EVENT = 'chat.model_route.selected'
@@ -292,6 +293,7 @@ def selection_status(fabric, capsule_id):
                       and (k != 'capacity_group' or (isinstance(v, str) and re.fullmatch(r'cli-[0-9a-f]{24}', v)))} ,
                    **{k:v for k,v in statuses.get(r['route_ref'], {}).items() if k in PROMPT_CALIBRATION_FIELDS
                       or k in {'active_invocation_count', 'shared_login_active_count', 'active_calls', 'account_access_at_ns'}},
+                   **cooling_telemetry(statuses.get(r['route_ref'], {})),
                    **({k:statuses[r['route_ref']][k] for k in ('available_capacity','capacity_state')
                        if k in statuses[r['route_ref']] and
                        ((k == 'available_capacity' and type(statuses[r['route_ref']][k]) is int and statuses[r['route_ref']][k] >= 0) or

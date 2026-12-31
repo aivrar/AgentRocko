@@ -140,9 +140,32 @@ def main() -> int:
         sys.stdout.write(json.dumps(ev, separators=(",", ":"), ensure_ascii=False) + "\n")
         sys.stdout.flush()
 
+    db_path_raw = os.environ.get("ROCKO_APP_DB_PATH", "").strip()
+    if db_path_raw:
+        data_dir = str(Path(db_path_raw).resolve().parent)
+    else:
+        data_dir = str((app_dir / "data").resolve())
+    allowed_roots = [data_dir]
+    state_root_raw = os.environ.get("AR_STATE_ROOT", "").strip()
+    ws_dir = (
+        Path(state_root_raw) / "workspaces"
+        if state_root_raw
+        else Path(data_dir).parent.parent.parent / "workspaces"
+    )
+    try:
+        if ws_dir.is_dir():
+            ws_resolved = str(ws_dir.resolve())
+            if ws_resolved not in allowed_roots:
+                allowed_roots.append(ws_resolved)
+    except OSError:
+        pass
+
     ctx = {
         "app_id": os.environ.get("ROCKO_APP_ID", ""),
-        "db_path": os.environ.get("ROCKO_APP_DB_PATH", ""),
+        "db_path": db_path_raw,
+        "data_dir": data_dir,
+        "workspace_dir": data_dir,
+        "allowed_roots": allowed_roots,
         "read_only": os.environ.get("ROCKO_APP_READ_ONLY", "0") == "1",
         "job_id": job_id,
         "gpu_device": os.environ.get("ROCKO_APP_GPU_DEVICE", "") or None,

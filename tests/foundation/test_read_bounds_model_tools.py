@@ -698,6 +698,9 @@ def test_apps_read_bounds_large_app_catalog_for_mediated_models_only(tmp_path):
 
 
 def test_orchestrator_model_selection_is_bounded_for_mediated_models_with_many_routes():
+    hold = dict(cooldown_seconds=30.25, cooldown_until=1800000000.25, cooldown_state="cooling",
+                cooldown_scope="this_login", cooldown_reason="rate_limited", cooldown_note="Wait", held_note="Until 12:00",
+                active_invocation_count=0, shared_login_active_count=1, capacity_group="cli-" + "a" * 24)
     routes = [
         {
             "route_ref": f"model-route:cli/route-{i:03d}",
@@ -710,8 +713,9 @@ def test_orchestrator_model_selection_is_bounded_for_mediated_models_with_many_r
             "capacity": 4,
             "usage_policy": "included",
             "reasoning_effort": "medium",
-            "capacity_state": "available",
-            "available_capacity": 4,
+            "capacity_state": "saturated",
+            "available_capacity": 0,
+            **hold,
             "recommended": i == 0,
             "list_note": "extra verbose UI description " * 25,
             "last_call": {"at_ns": 123456, "detail": "x" * 200},
@@ -746,6 +750,8 @@ def test_orchestrator_model_selection_is_bounded_for_mediated_models_with_many_r
     assert bounded["graph_revision"] == 42 and bounded["capsule_revision"] == 3
     assert bounded["switch"]["tool_id"] == "application.orchestrators.manage"
     assert bounded["pages"]["routes"]["total"] == 120
+    assert bounded["pages"]["routes"]["next_offset"] is not None
+    assert hold.items() <= bounded["pages"]["routes"]["items"][0].items()
     assert "list_note" not in bounded["pages"]["routes"]["items"][0]
     one = bounded_read(bound, raw, {"item": "model-route:cli/route-055"}, model_read=True)
     assert one["items"][0]["route_ref"] == "model-route:cli/route-055"

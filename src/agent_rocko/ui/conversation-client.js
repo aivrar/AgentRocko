@@ -1534,11 +1534,17 @@ export class ConversationClient {
     const selected = this._resolveHandle(handle);
     const slot = selected.followUp;
     const state = slot?.slotId === slotId ? slot.state : "absent";
-    const allowed = { hold: ["queued", "held"], resume: ["held"], recover: ["held"], cancel: ["queued"] }[action];
+    const allowed = { hold: ["queued", "held"], resume: ["held"], recover: ["held"], discard: ["held"], cancel: ["queued"] }[action];
     if (!allowed?.includes(state)) {
       throw new ConversationClientError(`follow-up cannot ${action} while ${state}`, "conversation.follow_up_state");
     }
     if (action === "recover") return this._recoverFollowUp(selected, slot, { forceDiscard: false });
+    if (action === "discard") {
+      selected.followUp = null;
+      selected.reviewedSecretRequests?.delete(slotId);
+      this._publish(selected, { immediate: true });
+      return true;
+    }
     if (action === "cancel") return this._recoverFollowUp(selected, slot, { forceDiscard: true });
     slot.state = action === "hold" ? "held" : "queued";
     this._scheduleDrain(selected);
@@ -2120,6 +2126,12 @@ export class ConversationClient {
       if (!subscribed) return false;
       subscribed = false;
       selected.subscribers.delete(subscriber);
+      const slot = selected.followUp;
+      if (slot?.owner === subscriber) {
+        slot.owner = null;
+        slot.isOwnerActive = null;
+        if (slot.state === "queued") this._recoverFollowUp(selected, slot);
+      }
       if (selected.subscribers.size === 0) this._pauseActivity(selected);
       return true;
     };

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "app_id": "rocko-app-manager",
   "name": "Rocko App Manager",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Official Tier 0 hub, 22-App MIT Ecosystem Catalog, and visual App Builder for Agent Rocko (Rocko Apps v1.5): browse and bookmark all 22 official apps + ops skills pack, pin apps, queue GitHub repos to wrap, and design rocko-app.json blueprints.",
   "tier": 0,
   "uses_rocko_components": [],

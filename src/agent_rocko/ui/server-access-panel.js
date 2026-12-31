@@ -13,7 +13,7 @@ function button(label, run, disabled = false) {
   node.addEventListener("click", run);
   return node;
 }
-function field(label, value, update, {type = "text", options = null, automatic = null} = {}) {
+function field(label, value, update, {type = "text", options = null, automatic = null, whole = false} = {}) {
   const wrapper = el("label", null, "creator-field");
   const input = el(options ? "select" : "input");
   input.className = "creator-input";
@@ -23,9 +23,9 @@ function field(label, value, update, {type = "text", options = null, automatic =
   } else input.type = type;
   input.value = String(value ?? "");
   if (automatic !== null) input.placeholder = automatic;
-  // Source276: with an automatic placeholder, an empty number box means automatic (null), never 0.
+  // A blank number is unset. Only an explicit zero can request a permanent token.
   const read = () => type !== "number" ? input.value
-    : automatic !== null && input.value.trim() === "" ? null : Number(input.value);
+    : input.value.trim() === "" || (whole && !/^\d+$/.test(input.value)) ? null : Number(input.value);
   input.addEventListener(options ? "change" : "input", () => update(read()));
   wrapper.append(el("span", label, "creator-field-label"), input);
   return wrapper;
@@ -225,7 +225,7 @@ export function createServerAccessPanel({client, mode = "server"}) {
     const panel = heading("Connect another app");
     panel.append(field("Client name / ID", credentialId, v => {credentialId = v;}),
       field("Access", preset, v => {preset = v; draw();}, {options: [["models", "Chat and models"], ["creative", "Creative tools and outputs"], ["all", "Full public API access"], ["custom", "Choose exact scopes"]]}),
-      field("Expires after days (0 means no expiry)", days, v => {days = v;}, {type: "number"}));
+      field("Expires after days (0 means no expiry)", days, v => {days = v;}, {type: "number", whole: true}));
     const limits = el("details"); limits.append(el("summary", "Client limits and scopes"));
     limits.append(field("Requests per minute", rate, v => {rate = v;}, {type: "number"}),
       field("Concurrent requests", concurrency, v => {concurrency = v;}, {type: "number"}));
@@ -235,6 +235,9 @@ export function createServerAccessPanel({client, mode = "server"}) {
       label.append(input, el("span", scope)); limits.append(label);
     } else limits.append(el("p", selectedScopes().join(", ")));
     panel.append(limits, button("Create client token", () => run("Creating a scoped client token", async () => {
+      if (!Number.isInteger(days) || days < 0 || days > 366) {
+        throw new Error("Enter a whole number of days from 0 to 366. Use 0 for no expiry.");
+      }
       const result = await request("/server/clients", {action: "issue", credential_id: credentialId,
         scopes: selectedScopes(), expires_seconds: days * 86400, requests_per_minute: rate, max_concurrent: concurrency, confirmed: true});
       token = result.bearer_token;

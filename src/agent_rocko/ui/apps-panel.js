@@ -428,8 +428,23 @@ export function mountCanvasAppHost({
       });
       const data = unwrapResult(res);
       if (disposed) return;
+      const revision = Number(data?.state_revision);
+      if (!Number.isSafeInteger(revision) || revision < 1) {
+        throw new Error("App response has no valid state revision.");
+      }
+      if (revision < lastSeenRevision) {
+        // Existing frames apply every successful result as state. Settle without sending stale data.
+        postToFrame({
+          protocol: "rocko-app-bridge", version: BRIDGE_VERSION, type: "host.invoke.error",
+          app_id: appId, session_nonce: sessionNonce, request_id: msg.request_id,
+          ok: false, code: "apps.result_superseded", superseded: true, retryable: false,
+          state_revision: revision, current_revision: lastSeenRevision,
+          message: `Result at revision ${revision} was superseded by revision ${lastSeenRevision}.`,
+        });
+        return;
+      }
       noticeEl.hidden = true;
-      lastSeenRevision = Math.max(lastSeenRevision, Number(data?.state_revision || 1));
+      lastSeenRevision = revision;
       lastChangeMs = Date.now();
       updateActorPill(data?.actor, msg.tool, lastSeenRevision);
       postToFrame({
@@ -441,7 +456,7 @@ export function mountCanvasAppHost({
         request_id: msg.request_id,
         ok: true,
         result: data?.result,
-        state_revision: lastSeenRevision,
+        state_revision: revision,
         actor: data?.actor || { kind: "human", id: "local", label: "You" },
         recent_activity: data?.recent_activity || [],
       });
@@ -596,7 +611,6 @@ export function createAppsPanel({
       ? initialPublishAppId
       : null;
   let preflightData = null;
-  let publishPreviewData = null;
   const abortController = new AbortController();
 
   const root = el("div", "apps-workspace");
@@ -1385,6 +1399,15 @@ export function createAppsPanel({
     previewBtn.disabled = isOffline();
 
     const previewBox = el("div", "apps-publish-preview");
+    let previewGeneration = 0;
+    const invalidatePreview = () => {
+      previewGeneration++;
+      previewBox.replaceChildren();
+    };
+    for (const control of [select, repoInput, visSelect]) {
+      control.addEventListener("input", invalidatePreview);
+      control.addEventListener("change", invalidatePreview);
+    }
     form.append(select, repoInput, visSelect, previewBtn);
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1393,6 +1416,9 @@ export function createAppsPanel({
       const previewedAppId = select.value;
       const previewedRepoName = repoInput.value.trim() || previewedAppId;
       const previewedVisibility = visSelect.value;
+      const generation = ++previewGeneration;
+      const matchesPreview = () => generation === previewGeneration && select.value === previewedAppId &&
+        (repoInput.value.trim() || select.value) === previewedRepoName && visSelect.value === previewedVisibility;
       previewBox.replaceChildren(loadingState("Scanning distributable files for secrets…"));
       try {
         const res = await apiCall(client, "/apps/actions", {
@@ -1405,7 +1431,8 @@ export function createAppsPanel({
           },
           signal: abortController.signal,
         });
-        publishPreviewData = unwrapResult(res);
+        if (!matchesPreview()) return invalidatePreview();
+        const publishPreviewData = unwrapResult(res);
         previewBox.replaceChildren();
         if (publishPreviewData.publish_blocked) {
           previewBox.append(
@@ -1429,6 +1456,7 @@ export function createAppsPanel({
           pubBtn.disabled = isOffline();
           pubBtn.addEventListener("click", async () => {
             if (busy) return;
+            if (!matchesPreview()) return invalidatePreview();
             busy = true;
             pubBtn.disabled = true;
             try {
