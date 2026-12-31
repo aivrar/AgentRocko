@@ -30,16 +30,22 @@ _STYLE_FIELDS = frozenset(
     {
         "font_family",
         "font_size",
+        "font_weight",
         "color",
         "box",
         "box_color",
         "box_opacity",
+        "box_padding",
         "align",
         "valign",
+        "line_spacing",
+        "max_chars_per_line",
         "stroke",
         "stroke_color",
         "stroke_width",
         "shadow",
+        "shadow_offset",
+        "shadow_opacity",
     }
 )
 _CLIP_FIELDS = frozenset(
@@ -237,6 +243,32 @@ def normalize_subtitle_style(value: Any = None) -> dict[str, Any]:
         raise VmeSubtitleError("text_style.align is unsupported")
     if not isinstance(style["valign"], str) or style["valign"] not in {"top", "middle", "bottom"}:
         raise VmeSubtitleError("text_style.valign is unsupported")
+    if "font_weight" in style:
+        font_weight = style["font_weight"]
+        if not isinstance(font_weight, str) or font_weight.lower() not in {"normal", "bold"}:
+            raise VmeSubtitleError("text_style.font_weight must be normal or bold")
+        style["font_weight"] = font_weight.lower()
+    for field, minimum, maximum in (
+        ("line_spacing", 0, 48),
+        ("max_chars_per_line", 12, 120),
+        ("box_padding", 0, 48),
+        ("shadow_offset", 1, 12),
+    ):
+        if field in style:
+            int_val = style[field]
+            if (
+                isinstance(int_val, bool)
+                or not isinstance(int_val, int)
+                or not minimum <= int_val <= maximum
+            ):
+                raise VmeSubtitleError(
+                    f"text_style.{field} must be an integer from {minimum} to {maximum}"
+                )
+    if "shadow_opacity" in style:
+        shadow_opacity = _number(style["shadow_opacity"], "text_style.shadow_opacity")
+        if not 0 <= shadow_opacity <= 1:
+            raise VmeSubtitleError("text_style.shadow_opacity must be between 0 and 1")
+        style["shadow_opacity"] = shadow_opacity
     return style
 
 

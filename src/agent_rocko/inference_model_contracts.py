@@ -1237,6 +1237,11 @@ class InferenceModelLaunchConfiguration:
             raise InferenceModelContractError("Strata context cannot exceed the model's native 262144-token window")
         if self.engine == "strata" and not 1 <= self.capacity <= 8:
             raise InferenceModelContractError("Strata supports between 1 and 8 managed sequences per instance")
+        if isinstance(self.engine_options, ExllamaV3EngineOptions):
+            if (self.context_tokens * self.capacity) % 256 != 0:
+                raise InferenceModelContractError(
+                    "ExL3 cache size (context_tokens * capacity) must be a multiple of 256"
+                )
         if isinstance(self.engine_options, NinferEngineOptions):
             if self.context_tokens < 2048:
                 raise InferenceModelContractError("NInfer requires at least 2048 context tokens")
@@ -1916,6 +1921,19 @@ def compile_inference_engine_launch(
             argv.extend(("--limit-mm-per-prompt", json.dumps(dict(options.limit_mm_per_prompt), sort_keys=True, separators=(",", ":"))))
     elif configuration.engine == "exllamav3":
         options = configuration.engine_options
+        if not isinstance(options, ExllamaV3EngineOptions):
+            raise InferenceModelContractError(
+                "ExL3 launch requires ExllamaV3EngineOptions"
+            )
+        environment.update(
+            {
+                "CUDA_MODULE_LOADING": "LAZY",
+                "TORCH_EXTENSIONS_DIR": str(engine_cache / "torch-extensions"),
+                "TRITON_CACHE_DIR": str(engine_cache / "triton"),
+                "TORCHINDUCTOR_CACHE_DIR": str(engine_cache / "torchinductor"),
+                "XDG_CACHE_HOME": str(engine_cache / "xdg"),
+            }
+        )
         argv = [str(runtime.executable), "--model", str(model.private_path),
                 "--host", INFERENCE_PRIVATE_HOST, "--port", str(configuration.port),
                 "--model-id", configuration.served_model_id,

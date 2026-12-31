@@ -391,14 +391,23 @@ class AcpStdioComposition:
 
     def _remove_lifecycle_store(self) -> None:
         """This connection's own process registry has no reader once nothing it registered is left running."""
-        database = Path(self.containment.database_path)
-        if not database.name.startswith("acp-stdio-") or database.suffix != ".sqlite3":
-            return
-        for path in (database, database.with_name(database.name + "-journal")):
-            try:
-                path.unlink(missing_ok=True)
-            except OSError:
-                pass  # A leftover file is harmless; every process is already stopped.
+        _remove_acp_lifecycle_store(Path(self.containment.database_path))
+
+
+def _remove_acp_lifecycle_store(database: Path) -> None:
+    """Remove an acp-stdio-*.sqlite3 lifecycle registry and any SQLite sidecar files."""
+    if not database.name.startswith("acp-stdio-") or database.suffix != ".sqlite3":
+        return
+    for path in (
+        database,
+        database.with_name(database.name + "-journal"),
+        database.with_name(database.name + "-wal"),
+        database.with_name(database.name + "-shm"),
+    ):
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass  # A leftover file is harmless; every process is already stopped.
 
 
 def _acp_workspace_roots(repository_root: Path) -> tuple[Path, ...]:
@@ -425,19 +434,32 @@ def compose_acp_stdio(writer: JsonLineWriter) -> AcpStdioComposition:
         distro_instance_id=bridge_id,
         operation_log=operation_log,
     )
-    harness = model_harness_from_environment(containment=containment)
-    server = AgentRockoAcpServer(
-        runtime=harness.runtime,
-        registry=AcpSessionRegistry(
-            state_root / "harness" / "acp-session-bindings.sqlite3"
-        ),
-        connection_id=bridge_id,
-        build_id=os.environ.get("AR_BUILD_ID", "release-0.1.0"),
-        instance_id=bridge_id,
-        workspace_roots=_acp_workspace_roots(harness.repository_root),
-        send_notification=writer.write,
-        operation_log=operation_log,
-    )
+    try:
+        harness = model_harness_from_environment(containment=containment)
+        server = AgentRockoAcpServer(
+            runtime=harness.runtime,
+            registry=AcpSessionRegistry(
+                state_root / "harness" / "acp-session-bindings.sqlite3"
+            ),
+            connection_id=bridge_id,
+            build_id=os.environ.get("AR_BUILD_ID", "release-0.1.0"),
+            instance_id=bridge_id,
+            workspace_roots=_acp_workspace_roots(harness.repository_root),
+            send_notification=writer.write,
+            operation_log=operation_log,
+        )
+    except BaseException:
+        try:
+            _, survivors, backend_survivors = containment.stop_all(
+                observed_at_ns=max(time.time_ns(), 1),
+                graceful_timeout_seconds=5.0,
+                force_timeout_seconds=2.0,
+            )
+        except Exception:
+            survivors, backend_survivors = ("unknown",), ()
+        if not survivors and not backend_survivors:
+            _remove_acp_lifecycle_store(Path(containment.database_path))
+        raise
     return AcpStdioComposition(server, harness, containment)
 
 

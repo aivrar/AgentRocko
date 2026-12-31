@@ -280,7 +280,8 @@ class ConnectorManager:
             flow.verifier = ""
             flow.state = ""
             flow.redirect_uri = ""
-        self.store.update_connection(flow.connection_id, status="cancelled", last_error=flow.error)
+        if self.store.get_connection(flow.connection_id) is not None:
+            self.store.update_connection(flow.connection_id, status="cancelled", last_error=flow.error)
         self.store.audit(flow.provider, "authorize_cancel", "cancelled", flow.connection_id)
         return flow.public_dict()
 
@@ -294,22 +295,42 @@ class ConnectorManager:
             raise ConnectorError("Token is required")
         if len(token) > 8192 or len(refresh_token) > 8192:
             raise ConnectorError("Connector credential is too large")
+        validated_scopes = self._validated_scopes(adapter, scopes)
         auth_method = (
             adapter.manifest.auth_method
             if adapter.manifest.auth_method == "bot_token"
             else "imported_token"
         )
-        connection = self.store.create_connection(provider, auth_method,
-                                                  list(scopes or []), account_label=account_label)
+        provisional = self.store.create_connection(provider, auth_method,
+                                                   validated_scopes, account_label=account_label)
+        provisional_id = str(provisional["id"])
+        reused = False
         try:
             identity = adapter.identity(token)
-            connection = self._reuse_identity_connection(connection, identity)
-            self._save_tokens(connection, AuthTokens(token, refresh_token, scopes=list(scopes or [])))
-            return self._mark_ready(connection, identity, list(scopes or []), bool(refresh_token))
+            with self._flow_lock:
+                connection = self._reuse_identity_connection(provisional, identity)
+                reused = str(connection["id"]) != provisional_id
+                previous_tokens = (
+                    (
+                        self._get_secret(connection["access_ref"]),
+                        self._get_secret(connection["refresh_ref"]),
+                    )
+                    if reused
+                    else None
+                )
+                self._save_tokens(connection, AuthTokens(token, refresh_token, scopes=validated_scopes))
+                try:
+                    return self._mark_ready(connection, identity, validated_scopes, bool(refresh_token))
+                except Exception:
+                    if previous_tokens is not None:
+                        self._restore_tokens(connection, *previous_tokens)
+                    raise
         except Exception:
-            self._delete_secret(connection["access_ref"])
-            self._delete_secret(connection["refresh_ref"])
-            self.store.update_connection(connection["id"], status="error", last_error="Token validation failed")
+            if not reused:
+                self._delete_secret(provisional["access_ref"])
+                self._delete_secret(provisional["refresh_ref"])
+                if self.store.get_connection(provisional_id) is not None:
+                    self.store.update_connection(provisional_id, status="error", last_error="Token validation failed")
             raise
 
     def set_policy(self, connection_id: str, policy: dict, *, expected_policy_sha256: str | None = None) -> dict:
@@ -627,6 +648,12 @@ class ConnectorManager:
         return str(self._get_secret(ref) or "") if ref else ""
 
     def _validated_scopes(self, adapter: Any, scopes: list[str] | None) -> list[str]:
+        if scopes is not None and (
+            isinstance(scopes, (str, bytes))
+            or not isinstance(scopes, (list, tuple))
+            or any(not isinstance(item, str) for item in scopes)
+        ):
+            raise ConnectorError("Scopes must be a list of strings")
         allowed = set(adapter.manifest.default_scopes) | set(adapter.manifest.optional_scopes)
         requested = list(scopes or adapter.manifest.default_scopes)
         if not requested:
@@ -750,14 +777,34 @@ class ConnectorManager:
     def _complete_tokens(self, flow: PendingFlow, tokens: AuthTokens) -> None:
         if not tokens.access_token:
             raise ConnectorAuthError("Provider did not return an access token")
-        connection = self._connection(flow.connection_id, include_refs=True)
-        identity = self._adapter(flow.provider).identity(tokens.access_token)
-        connection = self._reuse_identity_connection(connection, identity)
-        flow.connection_id = str(connection["id"])
-        self._save_tokens(connection, tokens)
-        scopes = tokens.scopes or flow.requested_scopes
-        self._mark_ready(connection, identity, scopes, bool(tokens.refresh_token), tokens)
         with self._flow_lock:
+            if flow.cancel.is_set() or flow.status == "cancelled":
+                return
+            provisional_id = flow.connection_id
+        connection = self._connection(provisional_id, include_refs=True)
+        identity = self._adapter(flow.provider).identity(tokens.access_token)
+        with self._flow_lock:
+            if flow.cancel.is_set() or flow.status == "cancelled":
+                return
+            connection = self._reuse_identity_connection(connection, identity)
+            reused = str(connection["id"]) != str(provisional_id)
+            previous_tokens = (
+                (
+                    self._get_secret(connection["access_ref"]),
+                    self._get_secret(connection["refresh_ref"]),
+                )
+                if reused
+                else None
+            )
+            self._save_tokens(connection, tokens)
+            scopes = tokens.scopes or flow.requested_scopes
+            try:
+                self._mark_ready(connection, identity, scopes, bool(tokens.refresh_token), tokens)
+            except Exception:
+                if previous_tokens is not None:
+                    self._restore_tokens(connection, *previous_tokens)
+                raise
+            flow.connection_id = str(connection["id"])
             flow.status = "complete"
             flow.authorization_url = ""
             flow.verification_uri = ""
@@ -820,10 +867,26 @@ class ConnectorManager:
         )
         return self._public_connection(updated)
 
+    def _restore_tokens(
+        self, connection: dict, previous_access: str | None, previous_refresh: str | None
+    ) -> None:
+        for ref, value in (
+            (connection["access_ref"], previous_access),
+            (connection["refresh_ref"], previous_refresh),
+        ):
+            try:
+                if value is None:
+                    self._delete_secret(ref)
+                else:
+                    self._set_secret(ref, value)
+            except Exception:
+                pass
+
     def _save_tokens(self, connection: dict, tokens: AuthTokens) -> None:
         # A slow provider response must not recreate secrets after disconnect.
         with self._flow_lock:
             connection = self._connection(connection["id"], include_refs=True)
+            previous_access = self._get_secret(connection["access_ref"])
             self._set_secret(connection["access_ref"], tokens.access_token)
             try:
                 if tokens.refresh_token:
@@ -831,7 +894,13 @@ class ConnectorManager:
                 else:
                     self._delete_secret(connection["refresh_ref"])
             except Exception:
-                self._delete_secret(connection["access_ref"])
+                if previous_access is None:
+                    self._delete_secret(connection["access_ref"])
+                else:
+                    try:
+                        self._set_secret(connection["access_ref"], previous_access)
+                    except Exception:
+                        pass
                 raise
 
     def _fail_flow(self, flow_id: str, error: str) -> None:
@@ -850,7 +919,8 @@ class ConnectorManager:
             flow.state = ""
             flow.redirect_uri = ""
             flow.cancel.set()
-        self.store.update_connection(flow.connection_id, status="error", last_error=safe_error)
+        if self.store.get_connection(flow.connection_id) is not None:
+            self.store.update_connection(flow.connection_id, status="error", last_error=safe_error)
         self.store.audit(flow.provider, "authorize_complete", "error", flow.connection_id)
 
     def _expire_flows_locked(self) -> None:

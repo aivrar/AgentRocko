@@ -490,7 +490,10 @@ class PublishedSkillRouteAuthority:
         return connection
 
     def _validated_assignment(
-        self, value: Mapping[str, Any]
+        self,
+        value: Mapping[str, Any],
+        *,
+        require_active: bool = True,
     ) -> PublishedSkillRouteAssignment:
         expected = {
             "assignment_id",
@@ -519,15 +522,16 @@ class PublishedSkillRouteAuthority:
             approved_tool_ids=tuple(raw_tools),
             review_evidence_sha256=value["review_evidence_sha256"],
         )
-        compose_published_skill_routing_policy(
-            self.base_policy,
-            PublishedSkillRouteManifest(
-                PUBLISHED_SKILL_ROUTE_SCHEMA_VERSION,
-                "agent-rocko.route-validation",
-                (assignment,),
-            ),
-            self.resolver,
-        )
+        if require_active:
+            compose_published_skill_routing_policy(
+                self.base_policy,
+                PublishedSkillRouteManifest(
+                    PUBLISHED_SKILL_ROUTE_SCHEMA_VERSION,
+                    "agent-rocko.route-validation",
+                    (assignment,),
+                ),
+                self.resolver,
+            )
         return assignment
 
     def prepare(
@@ -761,7 +765,9 @@ class PublishedSkillRouteAuthority:
                 raise PublishedSkillRouteConflict(
                     "published skill route draft already has a review"
                 )
-            assignment = self._validated_assignment(assignment_value)
+            assignment = self._validated_assignment(
+                assignment_value, require_active=approved
+            )
             review = {
                 "schema_version": PUBLISHED_SKILL_ROUTE_SCHEMA_VERSION,
                 "review_id": review_id,

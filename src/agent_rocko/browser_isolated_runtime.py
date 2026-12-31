@@ -176,7 +176,12 @@ def discover(environ: Mapping[str, str] | None = None) -> tuple[IsolatedBrowserR
 
 def is_loaded_from_here(origin: str | None) -> bool:
     """Whether a module origin is inside the site-packages this process appended."""
-    return bool(_appended_site and origin and origin.startswith(_appended_site + os.sep))
+    if not _appended_site or not origin:
+        return False
+    root = os.path.normcase(os.path.abspath(_appended_site))
+    target = os.path.normcase(os.path.abspath(origin))
+    prefix = root if root.endswith(os.sep) else root + os.sep
+    return target.startswith(prefix)
 
 
 def start_playwright(runtime: IsolatedBrowserRuntime) -> Any:

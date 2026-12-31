@@ -1243,7 +1243,12 @@ def _cache(state_root, volume, limits, settings, now_ns, deadline, row, items, m
                 used_ns = os.lstat(path / "ar-used").st_mtime_ns  # cli_job_copy_cache.USED_STAMP
             except OSError:
                 used_ns = 0
-            if now_ns - used_ns < age:
+            if age > 0 and now_ns - used_ns < age:
+                _protect(row, "recently_used", size)
+                continue
+        else:
+            used_ns = measured["newest_ns"]
+            if age > 0 and now_ns - used_ns < age:
                 _protect(row, "recently_used", size)
                 continue
         row["would_free_count"] += 1
@@ -2016,14 +2021,15 @@ def _apply_cache(state_root, volume, item, deadline):
                     return {"deleted": False, "reason": "used_since_plan"}
             freed, problem = _remove_at(parent, main.name, item.get("identity"),
                                         os.path.join(os.path.realpath(main.parent), main.name), volume, deadline)
-            for extra in targets[1:]:
-                try:
-                    extra_info = os.stat(extra.name, dir_fd=parent, follow_symlinks=False)
-                except FileNotFoundError:
-                    continue
-                if not stat.S_ISDIR(extra_info.st_mode):
-                    os.unlink(extra.name, dir_fd=parent)  # A file or link as itself; the lock goes while held.
-                    freed += _used(extra_info)
+            if not problem:
+                for extra in targets[1:]:
+                    try:
+                        extra_info = os.stat(extra.name, dir_fd=parent, follow_symlinks=False)
+                    except FileNotFoundError:
+                        continue
+                    if not stat.S_ISDIR(extra_info.st_mode):
+                        os.unlink(extra.name, dir_fd=parent)  # A file or link as itself; the lock goes while held.
+                        freed += _used(extra_info)
     finally:
         os.close(parent)
     if problem:

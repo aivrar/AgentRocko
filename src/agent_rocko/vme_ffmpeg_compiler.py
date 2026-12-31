@@ -3442,16 +3442,22 @@ def compile_vme_ffmpeg_plan(
         media_id = str(incoming["media_id"])
         probe = trusted_probes[media_id]
         duration = float(row["duration"])
+        speed = _clip_speed(incoming)
         source_in = _clip_in(incoming)
-        actual_preroll = min(duration, source_in)
-        prepad = duration - actual_preroll
-        source_start = source_in - actual_preroll
+        needed_source = duration * speed
+        actual_source_preroll = min(needed_source, source_in)
+        actual_timeline_preroll = actual_source_preroll / speed
+        prepad = max(0.0, duration - actual_timeline_preroll)
+        source_start = source_in - actual_source_preroll
         source_end = source_in
-        if actual_preroll <= 1.0 / max(1.0, fps):
+        if actual_timeline_preroll <= 1.0 / max(1.0, fps):
             source_start = source_in
-            source_end = source_in + max(0.05, 1.0 / fps)
-            actual_preroll = min(duration, source_end - source_start)
-            prepad = duration - actual_preroll
+            min_source = max(0.05, 1.0 / fps) * speed
+            if probe.duration_seconds is not None and probe.duration_seconds > source_in:
+                min_source = min(min_source, probe.duration_seconds - source_in)
+            source_end = source_in + min_source
+            actual_timeline_preroll = min(duration, (source_end - source_start) / speed)
+            prepad = max(0.0, duration - actual_timeline_preroll)
         frozen = _freeze_at_zero(incoming)
         parts.extend(
             _visual_chain(

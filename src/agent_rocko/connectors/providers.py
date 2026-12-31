@@ -2999,6 +2999,27 @@ class GitHubAdapter(ProviderAdapter):
         raise ConnectorError(f"Unsupported GitHub operation: {operation}")
 
 
+def _validated_mail_message_id(raw: Any) -> str:
+    if not isinstance(raw, str):
+        raise ConnectorError("message_id is required")
+    message_id = raw.strip()
+    if not message_id:
+        raise ConnectorError("message_id is required")
+    if len(message_id) > 1024 or any(ord(ch) < 32 or ord(ch) == 127 for ch in message_id):
+        raise ConnectorError("Invalid message_id")
+    decoded = urllib.parse.unquote(message_id)
+    if (
+        message_id in {".", ".."}
+        or decoded in {".", ".."}
+        or "/" in message_id
+        or "\\" in message_id
+        or "/" in decoded
+        or "\\" in decoded
+    ):
+        raise ConnectorError("Invalid message_id")
+    return urllib.parse.quote(message_id, safe="")
+
+
 class GmailAdapter(ProviderAdapter):
     API = "https://gmail.googleapis.com/gmail/v1/users/me"
     TOKEN = "https://oauth2.googleapis.com/token"
@@ -3075,9 +3096,7 @@ class GmailAdapter(ProviderAdapter):
                                "next_page_token": data.get("nextPageToken", ""),
                                "result_size_estimate": data.get("resultSizeEstimate", 0)})
         if operation == "get_message":
-            message_id = urllib.parse.quote(str(args.get("message_id") or "")[:1024], safe="")
-            if not message_id:
-                raise ConnectorError("message_id is required")
+            message_id = _validated_mail_message_id(args.get("message_id"))
             _, data, _ = self.api.request("GET", f"{self.API}/messages/{message_id}?format=full", headers=headers)
             return _untrusted(gmail_message_summary(data, include_body=True))
         if operation == "create_draft":
@@ -3202,15 +3221,18 @@ class MicrosoftMailAdapter(ProviderAdapter):
                         or parsed.hostname != "graph.microsoft.com"
                         or parsed.path.rstrip("/") != "/v1.0/me/messages"):
                     raise ConnectorError("Invalid Microsoft Graph continuation URL")
+                if any(
+                    key == "$search"
+                    for key, _ in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+                ):
+                    headers = dict(headers, ConsistencyLevel="eventual")
             else:
                 url = f"{self.GRAPH}/me/messages?{urllib.parse.urlencode(params)}"
             _, data, _ = self.api.request("GET", url, headers=headers)
             return _untrusted({"messages": [outlook_message_summary(item) for item in data.get("value", [])[:limit]],
                                "next_link": data.get("@odata.nextLink", "")})
         if operation == "get_message":
-            message_id = urllib.parse.quote(str(args.get("message_id") or "")[:1024], safe="")
-            if not message_id:
-                raise ConnectorError("message_id is required")
+            message_id = _validated_mail_message_id(args.get("message_id"))
             _, data, _ = self.api.request("GET", f"{self.GRAPH}/me/messages/{message_id}", headers=headers)
             result = outlook_message_summary(data)
             body = data.get("body") or {}

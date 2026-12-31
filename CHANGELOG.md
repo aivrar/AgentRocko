@@ -5,6 +5,38 @@ Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates tra
 
 ## [Unreleased]
 
+## [0.1.70] - 2026-12-30 (Wave 8 Total Blind-Spot Shake-Out: 29 Production Fixes, 20 Dependabot Remediations, Protocol/Browser/Vault/Consensus/VME/Engine Hardening)
+
+### Security & Dependencies
+- **Dependabot Candidate Requirements (`packaging/linux/requirements/speecht5-engine-candidates.txt`, `packaging/linux/requirements/vllm-candidates.txt`):**
+  - Bumped `pyarrow>=26.0.1,<27` (remediating Critical `GHSA-9v8h-qqgm-4m35`) and `vllm>=0.34.0,<0.35` (remediating 19 High/Medium/Low vLLM alerts).
+
+### Fixed
+- **Browser Control, Recipes, Downloads & Isolated Runtime (`browser_control.py`, `browser_recipes.py`, `browser_download.py`, `browser_isolated_runtime.py`, `tests/foundation/test_wave8_protocols_browser_vault_connectors.py`):**
+  - Accepted frozen `ApplicationServiceRegistry` tuple/Mapping payloads in `browser.control` `upload`/`route.set` and `BrowserRecipeStore.preview` (previously failing 100% of calls through the live HTTP registry).
+  - Hardened `browser_download.py` CDP session cleanup on partial attach failure, guarded empty/mismatched `guid`, isolated download-cancel errors from `Browser.setDownloadBehavior("deny")` context teardown, and applied the watchdog timeout buffer in `BrowserControlRuntime.download`.
+  - Preferred isolated runtime bundled `ffmpeg` in `export_video()` and normalized Windows drive-letter casing in `is_loaded_from_here()`.
+- **Chat Secret Guard & Browser Token Vault Parity (`chat_secret_guard.py`, `ui/chat-token-vault.js`, `tests/ui/wave8-chat-token-vault.test.mjs`):**
+  - Closed JSON/dict quoted credential bypasses (`{"api_key": "..."}`, `{"password": "..."}`, `{'secret': '...'}`) across both Python server enforcement and browser UI interception.
+  - Synced all 7 missing detection patterns (`sk-svcacct-`, `sk-admin-`, `ASIA...`, PEM private keys, `Authorization: Bearer`, credentialed URLs with placeholder filtering, `password:/passwd:`) into `chat-token-vault.js` and aligned `reviewed_secret_sha256` hashing across unclosed quotes, brackets, and credentialed URL assignments.
+- **Windows Live Browser, Managed Canvas Preview & Connectors (`windows_live_browser.py`, `canvas_application_services.py`, `canvas_preview.py`, `connectors/access_rules.py`, `connectors/runtime.py`, `connectors/providers.py`):**
+  - Wired `FrameNavigationStarting` subframe guards, non-default gateway `control_ports` forwarding, IPv6 NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`) and IPv4-compatible (`::/96`) local-control unwrapping, disposed-form `BeginInvoke` guards, duplicate cold-open navigation removal, and graceful `atexit`/shutdown cleanup for `WindowsLiveBrowserController`.
+  - Serialized `CanvasPreviewRuntime.interact()`/`view()` under `selected.lock` requiring `stage == 'ready'` and set `closing_failed` before server shutdown so failed-close previews report `closed` rather than stuck `'starting'`.
+  - Closed Telegram `ack_updates_through` policy bypass when `telegram_chats=[]`, validated connector scopes in `connect_with_token`, preserved/rolled back vault tokens on failed rotation and OAuth cancel races, rejected path-traversal `message_id` values in Gmail/Outlook `get_message`, and preserved `ConsistencyLevel: eventual` across Outlook `$search` pagination.
+- **External Protocols & Network CA (`acp_server.py`, `mcp_server.py`, `protocol_stdio.py`, `server_access.py`):**
+  - Guarded `AgentRockoAcpServer._emit_log` against `OSError`, prevented 2× wire-size amplification in `AgentRockoMcpServer._call_tool`, cleaned up `acp-stdio-*.sqlite3` and owned processes on `compose_acp_stdio()` startup failures, and verified real non-symlink CA file existence in `ServerAccessManager.windows_command()`.
+- **Multi-Head Consensus, Workflow Failure Recovery, Mailbox/Inbox & Storage Cleanup (`multi_head_consensus.py`, `workflow_failure_recovery.py`, `workflow_inbox.py`, `mailbox_wake_delivery.py`, `published_skill_routing.py`, `storage_cleanup.py`, `tests/foundation/test_wave8_consensus_recovery_mailbox_storage.py`):**
+  - Made `multi_head_consensus` fail closed (`ValueError`) when `pool_scope="local_only"` has zero local routes and restricted Stage 2 tie-breaker judging strictly to privacy-eligible routes; bounded per-route concurrency with `BoundedSemaphore` and fixed `available_capacity == 0` saturation accounting.
+  - Fixed round-2 `workflow_failure_recovery` fallback-capsule route validation, moved `validate_plan()` before `backup_order.begin()`, and passed `route_host` to `route_ceiling()` in wait-entry checks.
+  - Eliminated the `WorkflowInbox` vs `MailboxWakeDelivery` shared-mailbox race via shared `inbox-consumer-<hash>` lease coordination and active-consumer filtering, and restored `_resume_requested` when a resumed paused turn hits cancellation or transient failure.
+  - Allowed rejecting stale drafts of deactivated/rolled-back published skills while keeping approval strictly gated on active publications.
+  - Preserved `<key>.json`/`.lock` in `storage_cleanup._apply_cache` if `<key>.git` removal fails or times out, and applied age protection to recent `.part` staging directories.
+- **VME Rendering/Subtitles/Audio & Local Inference Engines (`vme_ffmpeg_compiler.py`, `vme_subtitles.py`, `vme_speech_runtime.py`, `vme_track_mix.py`, `media_audio_stem_separation.py`, `exllamav3_launch_bridge.py`, `inference_model_contracts.py`, `inference_model_worker.py`, `python_engine_jit_support.py`, `config/product/component-packs/inference.sglang-linux-x86_64.json`, `config/product/component-pack-assets/sglang-0.5.21-portable-cli-launcher-jit-fixed.blob`, `config/product/vme-optional-dependencies.json`, `tests/foundation/test_wave8_engines_vme_stems.py`):**
+  - Scaled incoming VME transition preroll source duration by clip playback `speed`, preventing video truncation and audio dropout on `speed != 1.0` transitions.
+  - Accepted all 6 compiler-supported subtitle `text_style` fields (`font_weight`, `line_spacing`, `max_chars_per_line`, `box_padding`, `shadow_offset`, `shadow_opacity`), handled `"N/A"` stream durations in `vme_speech_runtime._duration()`, and preserved donor `clip["track_muted"]` under visual solo in `vme_track_mix.py`.
+  - Fixed isolated Python discovery, WSL2 `LD_LIBRARY_PATH`/cache preservation, strict `operation_id` validation, and cooperative cancellation polling in `media_audio_stem_separation.py`.
+  - Enforced ExLlamaV3/TabbyAPI `(context_tokens * capacity) % 256 == 0` and isolated JIT/Triton cache env vars; fixed the bundled SGLang 0.5.21 launcher to invoke `-m sglang.launch_server` and relaxed `sglang_context()` input-limit readback for legal `512..516` context sizes.
+
 ## [0.1.69] - 2026-12-30 (Wave 7 First-Time User Crash/Install Hardening, Native Guardian & Bootstrapper, Schedules/Goals/Canvas, vLLM/SGLang Stat-Cache, Self-Build & TTS Auth)
 
 ### Fixed

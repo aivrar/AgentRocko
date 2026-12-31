@@ -574,14 +574,16 @@ class WorkflowFailureRecovery:
         if len(original) != len(effective):
             raise ValueError('Recovery changed task scope')
         allowed = (config['policy'].get('failure_recovery') or {}).get('fallback_capsules', {})
-        # A workload's own agent may run on another route only where a recovery receipt in this round or an
-        # earlier one moved it there. Without the journal's rounds, no override is accepted.
+        # An authorized agent (the primary or an approved fallback capsule) may run on another route only where a
+        # recovery receipt in this round or an earlier one moved that agent there. Without the journal's rounds, no
+        # override is accepted.
         moved = {}
         for previous in rounds:
             if previous['round_index'] <= entry['round_index']:
                 for row in previous.get('recovery', {}).get('decisions', []):
-                    if 'to_route_ref' in row:
-                        moved.setdefault(row['workload_id'], set()).add(row['to_route_ref'])
+                    if 'to_route_ref' in row and row.get('from_capsule_id') == row.get('to_capsule_id'):
+                        moved.setdefault(row['workload_id'], set()).add(
+                            (row['to_capsule_id'], row['to_route_ref']))
         pictures = [row for row in (entry.get('recovery') or {}).get('decisions', [])
                     if row.get('code') == PICTURE_ROUTE_CODE]
         if pictures:
@@ -602,8 +604,8 @@ class WorkflowFailureRecovery:
             base = {key: value for key, value in current.items() if key != 'model_route_ref'}
             if ({**base, 'capsule_id': source['capsule_id']} != source
                     or current['capsule_id'] not in [source['capsule_id'], *allowed.get(source['workload_id'], [])]
-                    or (route is not None and (current['capsule_id'] != source['capsule_id']
-                                               or route not in moved.get(source['workload_id'], ())))):
+                    or (route is not None
+                        and (current['capsule_id'], route) not in moved.get(source['workload_id'], ()))):
                 raise ValueError('Recovery changed assignment or used an unapproved backup')
 
     def _own_tools_attempt(self, entry, spec, state):
@@ -963,8 +965,8 @@ class WorkflowFailureRecovery:
             elif waits is not None:
                 def fits(row):
                     # The loop's own checks, but for a held login: its only refusal may be its rate limit.
-                    if (route_ceiling(row.get('provider_id'), row.get('model')) or policy['minimum_context_tokens']
-                            ) < policy['minimum_context_tokens']:
+                    if (route_ceiling(row.get('provider_id'), row.get('model'), route_host(resolver, row['route_ref']))
+                            or policy['minimum_context_tokens']) < policy['minimum_context_tokens']:
                         return False
                     try:
                         require_agent_tool_support(row, capsule.capability_ids)
@@ -1228,6 +1230,12 @@ class WorkflowFailureRecovery:
             # Source323a (A6): past the budget only a round made of restart reruns alone is planned. One that had to
             # move a step to another route is an ordinary round, and there is none left.
             raise ValueError('recovery_budget_exhausted')
+        next_round = {
+            'round_index': entry['round_index'] + 1,
+            'context': {'original_workloads': effective},
+            'recovery': receipt,
+        }
+        self.validate_plan(config, next_round, [*rounds, next_round])
         for choice, owner, once in starts:  # Third round F3: only once the round's last check has passed.
             backup_order.begin(*choice, for_what='workflow', owner=owner, once=once)
         _round_rows(config, entry, moved, order_facts, weighed)

@@ -58,6 +58,11 @@ from .mailbox_wake_notice import (
 )
 from .model_harness_runtime import HarnessNotificationDeferred, ModelExecutionCancelled
 from .operation_debug_log import OperationDebugLog, OperationDebugLogError
+from .workflow_inbox import (
+    active_inbox_consumers,
+    inbox_consumer_lease_key,
+    message_claimed_by_inbox_consumer,
+)
 
 
 DEFAULT_WAKE_SCAN_SECONDS = 2.0
@@ -246,6 +251,8 @@ class MailboxWakeDelivery:
         self._history_seeded: set[str] = set()
         self._recent_payloads: dict[str, OrderedDict[tuple[str, str, str, int | None, str, str], int]] = {}
         self._enqueue_event_cache: OrderedDict[tuple[str, str, int], str] = OrderedDict()
+        self._inbox_workflow_cache: OrderedDict[str, Any] = OrderedDict()
+        self._inbox_cache_lock = threading.Lock()
         self._paused_requests: dict[str, str] = {}
         self._resume_requested: dict[str, str] = {}
         self._failures: deque[dict[str, Any]] = deque(maxlen=16)
@@ -548,6 +555,23 @@ class MailboxWakeDelivery:
             return False
         return False
 
+    def _active_inbox_consumers(
+        self, capsule_id: str, *, graph_snapshot: Any | None = None
+    ) -> tuple[dict[str, Any], ...]:
+        return active_inbox_consumers(
+            self.fabric,
+            capsule_id,
+            graph_snapshot=graph_snapshot,
+            cache=self._inbox_workflow_cache,
+            cache_lock=self._inbox_cache_lock,
+        )
+
+    def _acquire_inbox_consumer_lease(self, capsule_id: str) -> Any | None:
+        acquire = getattr(self.fabric.event_store, "acquire_execution_lease", None)
+        if not callable(acquire):
+            return None
+        return acquire(inbox_consumer_lease_key(capsule_id))
+
     def _candidate_capsules(self) -> list[str]:
         snapshot = self.fabric.agent_graph.snapshot()
         capsules = {item.capsule_id: item for item in snapshot.capsules}
@@ -568,12 +592,24 @@ class MailboxWakeDelivery:
                 continue
             if capsule.capsule_id in retiring:
                 continue
+            wakeable_messages = [
+                msg
+                for msg in mailbox.messages
+                if self._classify_message(msg, known_capsule_ids=capsules.keys()) is not None
+            ]
+            if wakeable_messages:
+                inbox_consumers = self._active_inbox_consumers(
+                    capsule.capsule_id, graph_snapshot=snapshot
+                )
+                if inbox_consumers:
+                    wakeable_messages = [
+                        msg
+                        for msg in wakeable_messages
+                        if not message_claimed_by_inbox_consumer(msg, inbox_consumers)
+                    ]
             has_work = (
                 capsule.capsule_id in resume_targets
-                or any(
-                    self._classify_message(msg, known_capsule_ids=capsules.keys()) is not None
-                    for msg in mailbox.messages
-                )
+                or bool(wakeable_messages)
                 or self._has_settleable_head(capsule, mailbox, now_ms)
             )
             if has_work:
@@ -1543,6 +1579,10 @@ class MailboxWakeDelivery:
                     self._resume_requested[capsule_id] = notice.request_id
             return {"status": "deferred", "request_id": notice.request_id}
         except ModelExecutionCancelled:
+            if resuming and self._turn_status(capsule, notice.request_id) == "paused":
+                with self._lock:
+                    self._resume_requested[capsule_id] = notice.request_id
+                return {"status": "cancelled", "request_id": notice.request_id}
             if cancellation is not None and cancellation.is_set():
                 return {"status": "cancelled", "request_id": notice.request_id}
             self._settle_batch_members(
@@ -1582,6 +1622,9 @@ class MailboxWakeDelivery:
                         request_id=notice.request_id,
                         observed_at_ns=now_ns,
                     )
+            elif resuming and turn_state == "paused":
+                with self._lock:
+                    self._resume_requested[capsule_id] = notice.request_id
             self._record_failure(capsule_id, notice.request_id, exc, now_ns)
             return {
                 "status": "failed",
@@ -1744,38 +1787,145 @@ class MailboxWakeDelivery:
                 if reconciled is not None:
                     return reconciled
 
-                # Step 3: Classify fresh wakeable messages, expiring past-deadline & deduplicating.
-                candidates: list[tuple[Any, str, int, HarnessEvent]] = []
-                batch_reps: dict[tuple[str, str, str, int | None, str, str], tuple[str, int]] = {}
-                within_batch_dupes: dict[tuple[str, int], list[tuple[str, int]]] = {}
-                expired_count = 0
-                duplicate_count = 0
-                known_ids = {item.capsule_id for item in snapshot.capsules}
-                for message in mailbox.messages:
-                    kind = self._classify_message(message, known_capsule_ids=known_ids)
-                    if kind is None:
-                        continue
-                    if message.deadline_at_ms is not None and now_ms >= message.deadline_at_ms:
-                        if self._transition_quietly(
-                            owner_capsule_id=capsule_id,
-                            message_id=message.message_id,
-                            message_sequence=int(message.sequence),
-                            state="expired",
-                            tag="expire",
-                            observed_at_ns=now_ns,
-                        ):
-                            expired_count += 1
-                        continue
-                    dedupe_key = _semantic_dedupe_key(
-                        sender_agent_id=message.sender_agent_id,
-                        message_type=message.message_type,
-                        visibility=message.visibility,
-                        deadline_at_ms=message.deadline_at_ms,
-                        payload_digest=payload_sha256(thaw_json_value(message.payload)),
-                        artifacts_digest=artifact_refs_sha256(message.artifact_refs),
+                # Step 3: Serialize fresh message selection and queued -> delivered
+                # transitions with any active WorkflowInbox consumer on this mailbox.
+                try:
+                    inbox_lease = self._acquire_inbox_consumer_lease(capsule_id)
+                except HarnessExecutionLeaseUnavailable:
+                    with self._lock:
+                        self._wakes_deferred += 1
+                        self._next_eligible_at[capsule_id] = self._monotonic() + self.busy_retry_seconds
+                    return {"status": "deferred", "reason": "inbox_consumer_active"}
+                try:
+                    snapshot = self.fabric.agent_graph.snapshot()
+                    mailbox = next(
+                        (item for item in snapshot.mailboxes if item.owner_agent_id == capsule_id),
+                        None,
                     )
-                    if self._is_duplicate_key(capsule_id, dedupe_key, now_ns):
-                        if message.state == "queued":
+                    if mailbox is None:
+                        return {"status": "skipped", "reason": "missing_mailbox"}
+                    inbox_consumers = self._active_inbox_consumers(
+                        capsule_id, graph_snapshot=snapshot
+                    )
+                    candidates: list[tuple[Any, str, int, HarnessEvent]] = []
+                    batch_reps: dict[tuple[str, str, str, int | None, str, str], tuple[str, int]] = {}
+                    within_batch_dupes: dict[tuple[str, int], list[tuple[str, int]]] = {}
+                    expired_count = 0
+                    duplicate_count = 0
+                    inbox_deferred_count = 0
+                    known_ids = {item.capsule_id for item in snapshot.capsules}
+                    for message in mailbox.messages:
+                        kind = self._classify_message(message, known_capsule_ids=known_ids)
+                        if kind is None:
+                            continue
+                        if message_claimed_by_inbox_consumer(message, inbox_consumers):
+                            inbox_deferred_count += 1
+                            continue
+                        if message.deadline_at_ms is not None and now_ms >= message.deadline_at_ms:
+                            if self._transition_quietly(
+                                owner_capsule_id=capsule_id,
+                                message_id=message.message_id,
+                                message_sequence=int(message.sequence),
+                                state="expired",
+                                tag="expire",
+                                observed_at_ns=now_ns,
+                            ):
+                                expired_count += 1
+                            continue
+                        dedupe_key = _semantic_dedupe_key(
+                            sender_agent_id=message.sender_agent_id,
+                            message_type=message.message_type,
+                            visibility=message.visibility,
+                            deadline_at_ms=message.deadline_at_ms,
+                            payload_digest=payload_sha256(thaw_json_value(message.payload)),
+                            artifacts_digest=artifact_refs_sha256(message.artifact_refs),
+                        )
+                        if self._is_duplicate_key(capsule_id, dedupe_key, now_ns):
+                            if message.state == "queued":
+                                self._transition_quietly(
+                                    owner_capsule_id=capsule_id,
+                                    message_id=message.message_id,
+                                    message_sequence=int(message.sequence),
+                                    state="delivered",
+                                    tag="deliver",
+                                    observed_at_ns=now_ns,
+                                )
+                            if self._transition_quietly(
+                                owner_capsule_id=capsule_id,
+                                message_id=message.message_id,
+                                message_sequence=int(message.sequence),
+                                state="acknowledged",
+                                tag="dedupe-ack",
+                                observed_at_ns=now_ns,
+                            ):
+                                duplicate_count += 1
+                            continue
+                        if dedupe_key in batch_reps:
+                            # Defer acknowledging within-batch duplicates until their representative succeeds.
+                            within_batch_dupes.setdefault(batch_reps[dedupe_key], []).append(
+                                (message.message_id, int(message.sequence))
+                            )
+                            continue
+                        if len(candidates) >= MAX_WAKE_MESSAGES:
+                            break
+                        batch_reps[dedupe_key] = (message.message_id, int(message.sequence))
+                        hop, source_event = self._durable_message_hop(capsule_id, message)
+                        candidates.append((message, kind, hop, source_event))
+
+                    if expired_count:
+                        with self._lock:
+                            self._messages_expired += expired_count
+                    if duplicate_count:
+                        with self._lock:
+                            self._duplicates_suppressed += duplicate_count
+                            self._messages_acknowledged += duplicate_count
+                        self._emit(
+                            event_type="orchestrator.mailbox_wake.duplicate_suppressed",
+                            level="INFO",
+                            message="Suppressed duplicate wakeable mailbox messages.",
+                            outcome="suppressed",
+                            details={"capsule_id": capsule_id, "count": duplicate_count},
+                        )
+                    if not candidates:
+                        if expired_count or duplicate_count:
+                            self._maybe_reclaim_mailbox(capsule_id, seed=f"housekeep-{now_ms}")
+                        idle_result: dict[str, Any] = {
+                            "status": "idle",
+                            "expired_count": expired_count,
+                            "duplicate_count": duplicate_count,
+                        }
+                        if inbox_deferred_count:
+                            idle_result["inbox_deferred_count"] = inbox_deferred_count
+                        return idle_result
+
+                    retry_at = self._check_rate_limit(capsule, now_ns, now_mono)
+                    if retry_at is not None:
+                        with self._lock:
+                            self._next_eligible_at[capsule_id] = retry_at
+                            self._rate_limited_count += 1
+                        self._emit(
+                            event_type="orchestrator.mailbox_wake.rate_limited",
+                            level="WARNING",
+                            message="Deferred mailbox wake because recipient wake rate limit was reached.",
+                            outcome="rate_limited",
+                            details={
+                                "capsule_id": capsule_id,
+                                "pending_count": len(candidates),
+                                "retry_in_seconds": round(max(0.0, retry_at - now_mono), 3),
+                            },
+                        )
+                        return {"status": "rate_limited", "pending_count": len(candidates)}
+
+                    notice, members, entries = self._build_sized_wake_notice(capsule_id, candidates)
+                    # Transition only the selected batch messages from queued -> delivered.
+                    selected_ids = set(members)
+                    extra_dupes = [
+                        dup_pair
+                        for rep_pair in members
+                        for dup_pair in within_batch_dupes.get(rep_pair, ())
+                    ]
+                    for message, _kind, _hop, _ev in candidates:
+                        if (message.message_id, int(message.sequence)) in selected_ids and message.state == "queued":
                             self._transition_quietly(
                                 owner_capsule_id=capsule_id,
                                 message_id=message.message_id,
@@ -1784,93 +1934,16 @@ class MailboxWakeDelivery:
                                 tag="deliver",
                                 observed_at_ns=now_ns,
                             )
-                        if self._transition_quietly(
-                            owner_capsule_id=capsule_id,
-                            message_id=message.message_id,
-                            message_sequence=int(message.sequence),
-                            state="acknowledged",
-                            tag="dedupe-ack",
-                            observed_at_ns=now_ns,
-                        ):
-                            duplicate_count += 1
-                        continue
-                    if dedupe_key in batch_reps:
-                        # Defer acknowledging within-batch duplicates until their representative succeeds.
-                        within_batch_dupes.setdefault(batch_reps[dedupe_key], []).append(
-                            (message.message_id, int(message.sequence))
-                        )
-                        continue
-                    if len(candidates) >= MAX_WAKE_MESSAGES:
-                        break
-                    batch_reps[dedupe_key] = (message.message_id, int(message.sequence))
-                    hop, source_event = self._durable_message_hop(capsule_id, message)
-                    candidates.append((message, kind, hop, source_event))
 
-                if expired_count:
-                    with self._lock:
-                        self._messages_expired += expired_count
-                if duplicate_count:
-                    with self._lock:
-                        self._duplicates_suppressed += duplicate_count
-                        self._messages_acknowledged += duplicate_count
-                    self._emit(
-                        event_type="orchestrator.mailbox_wake.duplicate_suppressed",
-                        level="INFO",
-                        message="Suppressed duplicate wakeable mailbox messages.",
-                        outcome="suppressed",
-                        details={"capsule_id": capsule_id, "count": duplicate_count},
-                    )
-                if not candidates:
-                    if expired_count or duplicate_count:
-                        self._maybe_reclaim_mailbox(capsule_id, seed=f"housekeep-{now_ms}")
-                    return {
-                        "status": "idle",
-                        "expired_count": expired_count,
-                        "duplicate_count": duplicate_count,
+                    full_digests = {
+                        (message.message_id, int(message.sequence)): artifact_refs_sha256(message.artifact_refs)
+                        for message, _kind, _hop, _ev in candidates
+                        if (message.message_id, int(message.sequence)) in selected_ids
                     }
+                finally:
+                    if inbox_lease is not None:
+                        inbox_lease.close()
 
-                retry_at = self._check_rate_limit(capsule, now_ns, now_mono)
-                if retry_at is not None:
-                    with self._lock:
-                        self._next_eligible_at[capsule_id] = retry_at
-                        self._rate_limited_count += 1
-                    self._emit(
-                        event_type="orchestrator.mailbox_wake.rate_limited",
-                        level="WARNING",
-                        message="Deferred mailbox wake because recipient wake rate limit was reached.",
-                        outcome="rate_limited",
-                        details={
-                            "capsule_id": capsule_id,
-                            "pending_count": len(candidates),
-                            "retry_in_seconds": round(max(0.0, retry_at - now_mono), 3),
-                        },
-                    )
-                    return {"status": "rate_limited", "pending_count": len(candidates)}
-
-                notice, members, entries = self._build_sized_wake_notice(capsule_id, candidates)
-                # Transition only the selected batch messages from queued -> delivered.
-                selected_ids = set(members)
-                extra_dupes = [
-                    dup_pair
-                    for rep_pair in members
-                    for dup_pair in within_batch_dupes.get(rep_pair, ())
-                ]
-                for message, _kind, _hop, _ev in candidates:
-                    if (message.message_id, int(message.sequence)) in selected_ids and message.state == "queued":
-                        self._transition_quietly(
-                            owner_capsule_id=capsule_id,
-                            message_id=message.message_id,
-                            message_sequence=int(message.sequence),
-                            state="delivered",
-                            tag="deliver",
-                            observed_at_ns=now_ns,
-                        )
-
-                full_digests = {
-                    (message.message_id, int(message.sequence)): artifact_refs_sha256(message.artifact_refs)
-                    for message, _kind, _hop, _ev in candidates
-                    if (message.message_id, int(message.sequence)) in selected_ids
-                }
                 return self._execute_notice(
                     capsule=capsule,
                     notice=notice,
@@ -1987,6 +2060,7 @@ class MailboxWakeDelivery:
         if wake["max_hops"] != self.max_hops:
             raise ValueError("Mailbox wake max_hops does not match host policy")
         known_ids = {item.capsule_id for item in snapshot.capsules}
+        inbox_consumers = self._active_inbox_consumers(owner, graph_snapshot=snapshot)
         by_key = {(item.message_id, int(item.sequence)): item for item in mailbox.messages}
         reconstructed_items: list[tuple[Any, str, int, HarnessEvent]] = []
         for entry in wake["messages"]:
@@ -1996,6 +2070,8 @@ class MailboxWakeDelivery:
             kind = self._classify_message(msg, known_capsule_ids=known_ids)
             if kind is None or kind != entry["sender_kind"]:
                 raise ValueError("Mailbox wake message classification mismatch")
+            if message_claimed_by_inbox_consumer(msg, inbox_consumers):
+                raise ValueError("Mailbox wake message is owned by an active workflow inbox consumer")
             hop, msg_event = self._durable_message_hop(owner, msg)
             reconstructed_items.append((msg, kind, hop, msg_event))
         # Reconstruct the exact deterministic canonical projection through the single shared builder;

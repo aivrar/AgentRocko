@@ -982,6 +982,9 @@ class _PlaywrightSessionDriver:
         self.backend_id = backend_id
         self._viewport = viewport
         self._record_video = record_video
+        self._isolated_ffmpeg: str | None = (
+            isolated_runtime.ffmpeg if isolated_runtime is not None else None
+        )
         self._policy = navigation_policy
         self._active_policy = "public"
         self._last_blocked: BrowserNavigationRejected | None = None
@@ -1679,7 +1682,7 @@ class _PlaywrightSessionDriver:
             fallback_reason: str | None = None
             source_path = raw_webm
             if format == "mp4":
-                ffmpeg_bin = shutil.which("ffmpeg")
+                ffmpeg_bin = getattr(self, "_isolated_ffmpeg", None) or shutil.which("ffmpeg")
                 if ffmpeg_bin:
                     try:
                         proc = subprocess.run(
@@ -3705,8 +3708,11 @@ class BrowserControlRuntime:
         self, context: ApplicationServiceContext, *, session_id: str,
         reference: str, max_bytes: int, timeout_seconds: int,
     ) -> Mapping[str, Any]:
+        # Finish an ordinary download timeout before the outer watchdog tears
+        # down the session. The caller's hard deadline is never increased.
+        download_timeout_ms = timeout_seconds * 1000 - min(1500, timeout_seconds * 250)
         result = self._submit(context, session_id, "download",
-                              {"ref": reference, "max_bytes": max_bytes, "timeout_ms": timeout_seconds * 1000},
+                              {"ref": reference, "max_bytes": max_bytes, "timeout_ms": download_timeout_ms},
                               timeout_seconds=timeout_seconds)
         content = result.get("content")
         if not isinstance(content, bytes) or len(content) > max_bytes:
@@ -4273,7 +4279,7 @@ def build_browser_control_application_service_binding(
                 )
                 artifact_ids = payload.get("artifact_ids")
                 if (
-                    not isinstance(artifact_ids, list)
+                    not isinstance(artifact_ids, (list, tuple))
                     or not 1 <= len(artifact_ids) <= MAX_BROWSER_UPLOAD_FILES
                     or len(set(map(str, artifact_ids))) != len(artifact_ids)
                     or any(not isinstance(item, str) or _ARTIFACT_ID.fullmatch(item) is None
@@ -4282,7 +4288,7 @@ def build_browser_control_application_service_binding(
                     raise BrowserControlInvalidRequest("artifact_ids must list 1-4 distinct artifact IDs")
                 file_names = payload.get("file_names")
                 if file_names is not None and (
-                    not isinstance(file_names, list)
+                    not isinstance(file_names, (list, tuple))
                     or len(file_names) != len(artifact_ids)
                     or any(not isinstance(item, str) or _UPLOAD_FILE_NAME.fullmatch(item) is None
                            or item in {".", ".."} for item in file_names)
@@ -4332,7 +4338,7 @@ def build_browser_control_application_service_binding(
                 _strict_fields(payload, {"action", "session_id", "block_hosts", "timeout_seconds"})
                 hosts = payload.get("block_hosts", [])
                 if (
-                    not isinstance(hosts, list)
+                    not isinstance(hosts, (list, tuple))
                     or len(hosts) > MAX_BROWSER_ROUTE_BLOCKS
                     or any(not isinstance(item, str) or _ROUTE_BLOCK.fullmatch(item.lower()) is None for item in hosts)
                 ):

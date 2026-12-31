@@ -855,8 +855,10 @@ def test_connector_write_tools_update_id_and_oauth_https_validation(tmp_path: Pa
 
     tg_open_conn = {"policy": {"agent_access": {"principals": ["capsule/rocko"], "telegram_chats": []}}}
     tg_scoped_conn = {"policy": {"agent_access": {"principals": ["capsule/rocko"], "telegram_chats": ["@allowed"]}}}
-    scoped_arguments(tg_open_conn, ConnectorCaller("capsule/rocko"), "telegram", "ack_updates_through", "write", {"update_id": 5})
+    scoped_arguments(tg_open_conn, ConnectorCaller("first-party-ui:1", local_ui=True), "telegram", "ack_updates_through", "write", {"update_id": 5})
     scoped_arguments(tg_scoped_conn, ConnectorCaller("first-party-ui:1", local_ui=True), "telegram", "ack_updates_through", "write", {"update_id": 5})
+    with pytest.raises(ConnectorPolicyError):
+        scoped_arguments(tg_open_conn, ConnectorCaller("capsule/rocko"), "telegram", "ack_updates_through", "write", {"update_id": 5})
     with pytest.raises(ConnectorPolicyError):
         scoped_arguments(tg_scoped_conn, ConnectorCaller("capsule/rocko"), "telegram", "ack_updates_through", "write", {"update_id": 5})
 

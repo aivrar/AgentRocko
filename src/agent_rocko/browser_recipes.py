@@ -6,6 +6,7 @@ stays with the separately reviewed browser navigation/interaction tools.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 import hashlib
 import json
 import re
@@ -147,7 +148,7 @@ class BrowserRecipeStore:
         operation = next((item for item in recipe["operations"] if item["id"] == operation_id), None)
         if operation is None:
             raise ValueError("Recipe operation was not found")
-        if not isinstance(inputs, dict) or set(inputs) != set(operation["query_names"]):
+        if not isinstance(inputs, Mapping) or set(inputs) != set(operation["query_names"]):
             raise ValueError("Supply exactly the operation's query parameters")
         if any(not isinstance(value, str) or len(value) > 512 for value in inputs.values()):
             raise ValueError("Query parameter values must be strings of at most 512 characters")

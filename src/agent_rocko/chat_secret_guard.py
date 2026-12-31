@@ -21,6 +21,7 @@ __all__ = ["detect_known_provider_secret", "detect_unvaulted_secret", "plausible
 
 MAX_TOKEN_CHARS = 8192
 _PUNCTUATION = ".,;:!?)]}"
+_OPENING_BRACKETS = "(["
 _SHELL_PUNCTUATION = _PUNCTUATION.replace("}", "")
 
 # Same boundaries as chat-token-vault.js: a token never starts or ends inside a longer word.
@@ -61,19 +62,22 @@ _KNOWN: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         (_prefixed("sk-", r"[A-Za-z0-9]{32,}"), "OpenAI API key"),
     )
 )
+_VALUE = r"(?:\"[^\"\s<>]*\"|'[^'\s<>]*'|`[^`\s<>]*`|[^\s<>]+)"
 # GITHUB_TOKEN=X, DISCORD_BOT_TOKEN=X, MY_CUSTOM_TOKEN=X
 _ASSIGNED = re.compile(
-    r"\b[A-Z][A-Z0-9_]*(?:TOKEN|SECRET|_KEY|_PAT|PASSWORD)[ \t]*=[ \t]*([^\s<>]+)", re.ASCII,
+    r"\b[A-Z][A-Z0-9_]*(?:TOKEN|SECRET|_KEY|_PAT|PASSWORD)[ \t]*=[ \t]*(" + _VALUE + ")",
+    re.ASCII,
 )
 # Match the required credential keyword directly (including underscore-prefixed
-# forms like api_key=, API_KEY:, access_token:, and password: while keeping
-# scanning linear without backtracking).
+# forms like api_key=, API_KEY:, access_token:, password:, and JSON/dict keys
+# like {"api_key": "..."} while keeping scanning linear without backtracking).
 _LABELED = re.compile(
-    r"(?:(?<![A-Za-z0-9])|_)(?:token|secret|pat|key|password|passwd)\b(?:[ \t]*[:=][ \t]*|[ \t]+is[ \t]+)([^\s<>]+)",
+    r"(?:(?<![A-Za-z0-9])|_)(?:token|secret|pat|key|password|passwd)\b"
+    r"(?:[\"'`]?[ \t]*[:=][ \t]*|[ \t]+is[ \t]+)(" + _VALUE + ")",
     re.ASCII | re.IGNORECASE,
 )
 _BEARER = re.compile(
-    r"\bAuthorization[ \t]*:[ \t]*Bearer[ \t]+([^\s<>]+)",
+    r"\bAuthorization[ \t]*:[ \t]*Bearer[ \t]+(" + _VALUE + ")",
     re.ASCII | re.IGNORECASE,
 )
 _CREDENTIALED_URL = re.compile(
@@ -137,15 +141,27 @@ def _plausible_value(value: str) -> bool:
             and any("A" <= char <= "Z" for char in value) and _entropy(value) >= 3.8)
 
 
-def _credential_value(raw: str) -> tuple[str, bool] | None:
+def _credential_value(raw: str) -> tuple[str, int] | None:
     # Keep the closing brace of a shell expansion until after checking it.
-    end = len(raw.rstrip(_PUNCTUATION))
-    starts_with_quote = end > 0 and raw[0] in "\"'`"
-    closed_quote = starts_with_quote and end > 1 and raw[end - 1] == raw[0]
-    value = raw[1:end - 1] if closed_quote else (raw[1:] if starts_with_quote else raw)
+    offset = 0
+    while offset < len(raw) and raw[offset] in _OPENING_BRACKETS:
+        offset += 1
+    trimmed = raw[offset:]
+    end = len(trimmed.rstrip(_PUNCTUATION))
+    starts_with_quote = end > 0 and trimmed[0] in "\"'`"
+    closed_quote = starts_with_quote and end > 1 and trimmed[end - 1] == trimmed[0]
+    if starts_with_quote:
+        offset += 1
+    value = trimmed[1:end - 1] if closed_quote else (trimmed[1:] if starts_with_quote else trimmed)
+    inner = 0
+    while inner < len(value) and value[inner] in _OPENING_BRACKETS:
+        inner += 1
+    if inner:
+        offset += inner
+        value = value[inner:]
     if _SHELL_REFERENCE.fullmatch(value.rstrip(_SHELL_PUNCTUATION)):
         return None
-    return value.rstrip(_PUNCTUATION), starts_with_quote
+    return value.rstrip(_PUNCTUATION), offset
 
 
 def detect_known_provider_secret(text: str) -> str | None:
@@ -200,8 +216,10 @@ def detect_unvaulted_secret(prompt: str, reviewed_sha256: tuple[str, ...] = ()) 
             known_starts.add(match.start())
     if "://" in prompt and "@" in prompt:
         for match in _CREDENTIALED_URL.finditer(prompt):
-            if _plausible_url_password(match[2]) and not reviewed(match.start(), match[0]):
-                return "credentialed URL"
+            if _plausible_url_password(match[2]):
+                if not reviewed(match.start(), match[0]):
+                    return "credentialed URL"
+                known_starts.add(match.start())
     for pattern, label in (
         (_BEARER, "Bearer token"),
         (_ASSIGNED, "credential assignment"),
@@ -215,16 +233,24 @@ def detect_unvaulted_secret(prompt: str, reviewed_sha256: tuple[str, ...] = ()) 
             # when the surrounding assignment captured both values.
             for comma in re.finditer(",", raw):
                 next_start = start + comma.end()
-                if prompt[next_start:next_start + 1] in ('"', "'", "`"):
+                if prompt.startswith(("[token vaulted securely]", "[token removed]"), next_start):
+                    end = comma.start()
+                    break
+                while prompt[next_start:next_start + 1] in '(["\'`':
                     next_start += 1
-                if (next_start in known_starts
-                        or prompt.startswith(("[token vaulted securely]", "[token removed]"), next_start)):
+                if next_start in known_starts:
                     end = comma.start()
                     break
             candidate = _credential_value(raw[:end])
             if candidate is None:
                 continue
-            value, quoted = candidate
-            if _plausible_value(value) and not reviewed(start + quoted, value):
+            value, offset = candidate
+            val_start = start + offset
+            url_match = _CREDENTIALED_URL.match(value)
+            if url_match is not None:
+                if _plausible_url_password(url_match[2]) and not reviewed(val_start, url_match[0]):
+                    return "credentialed URL"
+                continue
+            if _plausible_value(value) and not reviewed(val_start, value):
                 return label
     return None

@@ -251,7 +251,9 @@ class CanvasPreviewRuntime:
                 with self._lock:
                     retained = self._sessions.get(existing.preview_id) is existing
                 if retained:
-                    if not existing.session_id or self._browser_alive(context, existing):
+                    if existing.stage != 'closing_failed' and (
+                        not existing.session_id or self._browser_alive(context, existing)
+                    ):
                         return self._summary(existing)
                     self._close(existing)
         with self._lock:
@@ -349,7 +351,7 @@ class CanvasPreviewRuntime:
     def _summary(preview):
         return {'schema_version': 1, 'preview_id': preview.preview_id,
             'canvas_id': preview.canvas_id, 'artifact_id': preview.artifact_id,
-            'state': ('closed' if preview.stage == 'closed' else
+            'state': ('closed' if preview.stage in {'closed', 'closing_failed'} else
                       'ready' if preview.stage == 'ready' and preview.session_id else 'starting'),
             'stage': preview.stage,
             'elapsed_ms': max(0, int((time.monotonic() - preview.started) * 1000)),
@@ -394,7 +396,10 @@ class CanvasPreviewRuntime:
             existing = next((p for p in self._sessions.values() if
                 (p.canvas_id, p.artifact_id) == (canvas_id, artifact_id)
                 and p.expires > time.monotonic()), None)
-        if existing and existing.stage == 'ready' and existing.session_id and not self._browser_alive(context, existing):
+        if existing and (
+            existing.stage == 'closing_failed'
+            or (existing.stage == 'ready' and existing.session_id and not self._browser_alive(context, existing))
+        ):
             existing = None
         return (self._summary(existing) if existing else
                 {'canvas_id': canvas_id, 'artifact_id': artifact_id, 'state': 'closed'})
@@ -402,6 +407,8 @@ class CanvasPreviewRuntime:
     def view(self, context, canvas_id, artifact_id, preview_id, *, frame=False):
         selected = self._selected(context, canvas_id, artifact_id, preview_id)
         with selected.lock:
+            if selected.stage != 'ready' or not selected.session_id:
+                raise CanvasConflict('Preview is not ready; wait or reopen the saved bundle')
             bound = self._browser_context(context, selected)
             if frame:
                 # Transient frames do not create a new durable artifact per poll.
@@ -421,14 +428,16 @@ class CanvasPreviewRuntime:
 
     def interact(self, context, payload):
         selected = self._selected(context, payload['canvas_id'], payload['artifact_id'], payload['preview_id'], write=True)
-        interaction = {k: v for k, v in payload.items()
-                       if k not in {'canvas_id', 'artifact_id', 'preview_id'}}
-        interaction.update(action='interact', session_id=selected.session_id, confirm=True,
-                           timeout_seconds=10, observe_after=True)
-        validated = validate_browser_interaction(interaction)
-        if validated['interaction'] not in {'click', 'fill', 'select_option', 'press', 'check', 'uncheck'}:
-            raise ValueError('Preview supports clicks, fields, selectors, checks and hotkeys')
         with selected.lock:
+            if selected.stage != 'ready' or not selected.session_id:
+                raise CanvasConflict('Preview is not ready; wait or reopen the saved bundle')
+            interaction = {k: v for k, v in payload.items()
+                           if k not in {'canvas_id', 'artifact_id', 'preview_id'}}
+            interaction.update(action='interact', session_id=selected.session_id, confirm=True,
+                               timeout_seconds=10, observe_after=True)
+            validated = validate_browser_interaction(interaction)
+            if validated['interaction'] not in {'click', 'fill', 'select_option', 'press', 'check', 'uncheck'}:
+                raise ValueError('Preview supports clicks, fields, selectors, checks and hotkeys')
             result = self.browser.action(self._browser_context(context, selected), **validated)
             # Watching must not take a fresh semantic snapshot and invalidate
             # the model's refs. Keep the actual post-action observation for UI.
@@ -518,6 +527,7 @@ class CanvasPreviewRuntime:
                                                        session_id=selected.session_id)
                     selected.session_id = None
             finally:
+                selected.stage = 'closing_failed'
                 if selected.thread.is_alive():
                     selected.server.shutdown()
                 selected.server.server_close()

@@ -51,9 +51,12 @@ def prepare_support(component, directory, *, cancelled, deadline):
     module = 'sglang.launch_server' if spec['engine'] == 'sglang' else 'vllm.entrypoints.cli.main'
     target=('exec "$runtime/python/bin/python3.12" -I -B -m '+module+' "$@"\n').encode()
     old=b'exec "$runtime/python/bin/sglang" "$@"\n' if spec['engine']=='sglang' else target
-    if not launcher.endswith(old):
+    if launcher.endswith(target):
+        pass
+    elif launcher.endswith(old):
+        launcher=launcher[:-len(old)]+target
+    else:
         raise ValueError('Portable JIT launcher differs from its known entry point')
-    launcher=launcher[:-len(old)]+target
     output = directory/'inputs/source-support.tar.gz'
     total = count = 0
     names = set()

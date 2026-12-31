@@ -424,16 +424,19 @@ class AgentRockoAcpServer:
         correlation = {"connection_id": self.connection_id}
         if session_id is not None:
             correlation["session_id"] = session_id
-        self.operation_log.emit(
-            level=level,
-            event_type=event_type,
-            component="protocol.acp",
-            message=message,
-            correlation=correlation,
-            details=details,
-            outcome=outcome,
-            durable=True,
-        )
+        try:
+            self.operation_log.emit(
+                level=level,
+                event_type=event_type,
+                component="protocol.acp",
+                message=message,
+                correlation=correlation,
+                details=details,
+                outcome=outcome,
+                durable=True,
+            )
+        except Exception:
+            pass
 
     def _normalize_cwd(self, value: Any) -> Path:
         if not isinstance(value, str) or not value or len(value) > 4096:

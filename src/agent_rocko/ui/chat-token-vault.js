@@ -20,8 +20,10 @@ export const VAULT_PLACEHOLDER = "[token vaulted securely]";
 const SETTINGS_ACCOUNTS = "Settings → Intelligence → Accounts";
 const REMOVED_TOKEN = "[token removed]";
 const PUNCTUATION = ".,;:!?)]}";
+const OPENING_BRACKETS = "([";
 const SHELL_PUNCTUATION = PUNCTUATION.replace("}", "");
 const QUOTES = "\"'\u0060";
+const WRAPPERS = OPENING_BRACKETS + QUOTES;
 const SHELL_REFERENCE = /^(?:\$[A-Za-z_]\w*|\$\{[A-Za-z_]\w*(?::-[^{}\s]*)?\}|%[A-Za-z_]\w*%)$/;
 const SAVE_ERROR = "Could not save or verify that token with the provider. Check the token and try again.";
 
@@ -69,12 +71,16 @@ const KNOWN = Object.freeze([
   {re: B + "sk-or-v1-[A-Za-z0-9]{20,}" + E, target: "endpoint:openrouter", label: "OpenRouter API key"},
   {re: B + "sk-ant-[A-Za-z0-9_-]{20,}" + E, target: "endpoint:anthropic", label: "Anthropic API key"},
   {re: B + "sk-proj-[A-Za-z0-9_-]{20,}" + E, target: "endpoint:openai", label: "OpenAI API key"},
+  {re: B + "sk-svcacct-[A-Za-z0-9_-]{20,}" + E, target: "endpoint:openai", label: "OpenAI API key"},
+  {re: B + "sk-admin-[A-Za-z0-9_-]{20,}" + E, target: "endpoint:openai", label: "OpenAI API key"},
   {re: B + "xai-[A-Za-z0-9]{20,}" + E, target: "endpoint:xai", label: "xAI API key"},
   {re: B + "gsk_[A-Za-z0-9]{20,}" + E, target: "endpoint:groq", label: "Groq API key"},
   {re: B + "hf_[A-Za-z0-9]{20,}" + E, target: "endpoint:huggingface", label: "Hugging Face API key"},
   {re: B + "AIza[0-9A-Za-z_-]{30,}" + E, target: "endpoint:gemini", label: "Gemini API key"},
   {re: B + "xox[baprs]-[A-Za-z0-9-]{12,}" + E, target: "other", label: "Slack"},
   {re: B + "AKIA[0-9A-Z]{16}" + E, target: "other", label: "AWS access key"},
+  {re: B + "ASIA[0-9A-Z]{16}" + E, target: "other", label: "AWS access key"},
+  {re: "-----BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY-----", target: "other", label: "private key"},
   {re: "(?<![A-Za-z0-9_:-])\\d{8,11}:[A-Za-z0-9_-]{30,}" + E, target: "connector:telegram", label: "Telegram"},
   {re: "(?<![A-Za-z0-9_.-])[MNO][A-Za-z0-9_-]{23,27}\\.[A-Za-z0-9_-]{6}\\.[A-Za-z0-9_-]{27,}" + E + "(?!\\.[A-Za-z0-9_-])",
     target: "connector:discord", label: "Discord"},
@@ -83,11 +89,18 @@ const KNOWN = Object.freeze([
   // Older OpenAI and DeepSeek keys share this shape; the user confirms the target.
   {re: B + "sk-[A-Za-z0-9]{32,}" + E, target: "endpoint:openai", label: "OpenAI-style API key"}
 ]);
-// "github token: X", "discord bot token = X", "my service token is X", "token: X"
-const LABELED = /(?:\b([A-Za-z][A-Za-z0-9_.-]{0,40})[ \t]+)?\b(?:(?:bot|access|api|personal[ \t]+access|auth)[ \t]+)?(?:token|secret|pat|key)\b(?:[ \t]*[:=][ \t]*|[ \t]+is[ \t]+)([^\s<>]+)/gi;
+// "github token: X", "discord bot token = X", "my service token is X", "token: X", {"api_key": "X"}, password: X
+const LABELED = /(?:(?:\b([A-Za-z][A-Za-z0-9_.-]{0,40})[ \t]+)?(?<![A-Za-z0-9_])(?:(?:bot|access|api|personal[ \t]+access|auth)[ \t]+)?|(?:(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9_.-]{0,40}))?_)(?:token|secret|pat|key|password|passwd)\b(?:["'\u0060]?[ \t]*[:=][ \t]*|[ \t]+is[ \t]+)("[^"\s<>]*"|'[^'\s<>]*'|\u0060[^\u0060\s<>]*\u0060|[^\s<>]+)/gi;
 // GITHUB_TOKEN=X, DISCORD_BOT_TOKEN=X, MY_CUSTOM_TOKEN=X
-const ASSIGNED = /\b([A-Z][A-Z0-9_]*(?:TOKEN|SECRET|_KEY|_PAT|PASSWORD))[ \t]*=[ \t]*([^\s<>]+)/g;
+const ASSIGNED = /\b([A-Z][A-Z0-9_]*(?:TOKEN|SECRET|_KEY|_PAT|PASSWORD))[ \t]*=[ \t]*("[^"\s<>]*"|'[^'\s<>]*'|\u0060[^\u0060\s<>]*\u0060|[^\s<>]+)/g;
+const BEARER = /\bAuthorization[ \t]*:[ \t]*Bearer[ \t]+("[^"\s<>]*"|'[^'\s<>]*'|\u0060[^\u0060\s<>]*\u0060|[^\s<>]+)/gi;
+const CREDENTIALED_URL = /[a-z][a-z0-9+.-]{1,15}:\/\/([^/\s:@"'`<>]{1,128}):([^/\s@"'`<>]{4,512})@[A-Za-z0-9._:-]{1,255}/gi;
+const URL_PLACEHOLDER_PASSWORDS = new Set([
+  "pass", "passwd", "password", "secret", "token", "changeme", "example",
+  "your_password", "your-password", "placeholder", "xxxx", "****"
+]);
 const FILLER = new Set(["my", "the", "this", "a", "an", "your", "our", "here", "new", "its", "is", "and", "with", "use"]);
+const GENERIC_PREFIX = new Set(["api", "access", "auth", "bot", "personal"]);
 
 function entropy(value) {
   const counts = new Map();
@@ -122,6 +135,34 @@ function punctuationEnd(text, punctuation = PUNCTUATION) {
   return end;
 }
 
+function plausibleUrlPassword(password) {
+  if (password.length < 6 || password.length > 512) return false;
+  if (SHELL_REFERENCE.test(password) || URL_PLACEHOLDER_PASSWORDS.has(password.toLowerCase())) return false;
+  const classes = Number(/[A-Za-z]/.test(password))
+    + Number(/[0-9]/.test(password))
+    + Number(/[A-Z]/.test(password) && /[a-z]/.test(password))
+    + Number(/[^\p{L}\p{N}]/u.test(password));
+  return classes >= 2;
+}
+
+function unwrapCredentialValue(part) {
+  let leadingBrackets = 0;
+  while (leadingBrackets < part.length && OPENING_BRACKETS.includes(part[leadingBrackets])) leadingBrackets++;
+  const trimmed = part.slice(leadingBrackets);
+  const valueEnd = punctuationEnd(trimmed);
+  const startsWithQuote = valueEnd > 0 && QUOTES.includes(trimmed[0]);
+  const closedQuote = startsWithQuote && valueEnd > 1 && trimmed[valueEnd - 1] === trimmed[0];
+  let offset = leadingBrackets + Number(startsWithQuote);
+  let value = closedQuote ? trimmed.slice(1, valueEnd - 1) : (startsWithQuote ? trimmed.slice(1) : trimmed);
+  let innerBrackets = 0;
+  while (innerBrackets < value.length && OPENING_BRACKETS.includes(value[innerBrackets])) innerBrackets++;
+  if (innerBrackets) {
+    offset += innerBrackets;
+    value = value.slice(innerBrackets);
+  }
+  return {offset, value, closedQuote, quoteEnd: leadingBrackets + valueEnd, leadingBrackets};
+}
+
 function serviceTarget(name) {
   const lowered = String(name ?? "").toLowerCase();
   if (Object.hasOwn(SERVICE_TARGETS, lowered)) return SERVICE_TARGETS[lowered];
@@ -145,11 +186,23 @@ function secretSpans(prompt) {
         start: match.index, end: match.index + match[0].length});
     }
   }
+  if (prompt.includes("://") && prompt.includes("@")) {
+    for (const match of prompt.matchAll(CREDENTIALED_URL)) {
+      if (!plausibleUrlPassword(match[2])) continue;
+      if (!known.has(match.index)) {
+        known.set(match.index, {token: match[0], suggestedTarget: "other", label: "credentialed URL",
+          start: match.index, end: match.index + match[0].length});
+      }
+    }
+  }
   const commaBoundary = (value, start) => {
     for (let comma = value.indexOf(","); comma !== -1; comma = value.indexOf(",", comma + 1)) {
       let next = start + comma + 1;
-      if (prompt[next] && QUOTES.includes(prompt[next])) next++;
-      if (known.has(next) || prompt.startsWith(VAULT_PLACEHOLDER, next) || prompt.startsWith(REMOVED_TOKEN, next)) {
+      if (prompt.startsWith(VAULT_PLACEHOLDER, next) || prompt.startsWith(REMOVED_TOKEN, next)) {
+        return comma;
+      }
+      while (prompt[next] && WRAPPERS.includes(prompt[next])) next++;
+      if (known.has(next)) {
         return comma;
       }
     }
@@ -163,27 +216,30 @@ function secretSpans(prompt) {
     const rawStart = match.index + match[0].length - raw.length;
     const boundary = commaBoundary(raw, rawStart);
     const part = raw.slice(0, boundary);
-    const valueEnd = punctuationEnd(part);
-    const startsWithQuote = valueEnd > 0 && QUOTES.includes(part[0]);
-    const closedQuote = startsWithQuote && valueEnd > 1 && part[valueEnd - 1] === part[0];
-    const quoted = startsWithQuote && (closedQuote || boundary < raw.length);
-    const value = quoted ? part.slice(1, valueEnd - Number(closedQuote)) : part;
-    const start = rawStart + Number(quoted);
+    const {offset, value, closedQuote, quoteEnd, leadingBrackets} = unwrapCredentialValue(part);
+    const start = rawStart + offset;
     const format = known.get(start);
     const endpoint = owned.get(start);
-    const token = endpoint?.token === value ? endpoint.token : plausibleSecret(value) ?? format?.token;
+    const token = endpoint?.token === value ? endpoint.token : format?.token ?? plausibleSecret(value);
     if (!token) return;
     const namedTarget = serviceTarget(name);
     const suggestedTarget = format && !namedTarget.startsWith("connector:") ? format.suggestedTarget : namedTarget;
-    const end = closedQuote ? rawStart + valueEnd : start + token.length;
+    let end = closedQuote ? rawStart + quoteEnd : start + token.length;
+    let remainingBrackets = leadingBrackets;
+    while (remainingBrackets > 0 && end < rawStart + part.length && ")]".includes(prompt[end])) {
+      end++;
+      remainingBrackets--;
+    }
     const label = suggestedTarget === format?.suggestedTarget ? format.label : targetLabel(suggestedTarget, name);
     found.push({token, suggestedTarget, label,
       start: match.index, end});
   };
+  for (const match of prompt.matchAll(BEARER)) labeled(match, "Bearer token", match[1]);
   for (const match of prompt.matchAll(ASSIGNED)) labeled(match, match[1], match[2]);
   for (const match of prompt.matchAll(LABELED)) {
-    const name = match[1] && !FILLER.has(match[1].toLowerCase()) ? match[1] : "";
-    labeled(match, name, match[2]);
+    const primary = match[1] && !FILLER.has(match[1].toLowerCase()) ? match[1] : "";
+    const secondary = match[2] && !FILLER.has(match[2].toLowerCase()) && !GENERIC_PREFIX.has(match[2].toLowerCase()) ? match[2] : "";
+    labeled(match, primary || secondary, match[3]);
   }
   // Explicit endpoint forms may have newlines between the label and value.
   for (const row of owned.values()) {
@@ -251,7 +307,7 @@ function scrub(text, tokens) {
 // Only labels, placeholders and filler words remain: the user pasted a bare token.
 function onlyTokenLeft(text) {
   const words = new Set([...FILLER, "token", "tokens", "key", "api", "secret", "bot", "pat", "personal", "access", "auth",
-    "password", "it", "for", "please", "save", "store", "connect", "vault", ...Object.keys(SERVICE_TARGETS)]);
+    "password", "passwd", "bearer", "authorization", "it", "for", "please", "save", "store", "connect", "vault", ...Object.keys(SERVICE_TARGETS)]);
   const rest = text.split(VAULT_PLACEHOLDER).join(" ")
     .replace(/\b[A-Z][A-Z0-9_]*[ \t]*=/g, " ")
     .split(/[^\p{L}\p{N}_]+/u).filter(word => word && !words.has(word.toLowerCase()));
@@ -435,7 +491,7 @@ export function createChatTokenVault({applicationClient, documentRef = globalThi
     if (!state.open) return;
     const label = safeLabel(current?.label, knownSecrets());
     heading.textContent = auto
-      ? `Possible ${label} ${/(?:token|key|secret)$/i.test(label) ? "" : "token "}detected`
+      ? `Possible ${label} ${/(?:token|key|secret|URL)$/i.test(label) ? "" : "token "}detected`
       : "Vault a token securely";
     note.textContent = auto
       ? "Vault it directly so the secret is never saved in chat history or sent to the AI model."

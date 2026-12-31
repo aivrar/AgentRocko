@@ -31,8 +31,8 @@ def _download_parent(temp_dir: str | Path | None) -> str | None:
 def download_once(browser, context, page, click, *, max_bytes: int, timeout_ms: int,
                   temp_dir: str | Path | None = None) -> dict:
     deadline = time.monotonic() + timeout_ms / 1000
-    control = browser.new_browser_cdp_session()
-    target = context.new_cdp_session(page)
+    control = None
+    target = None
     context_id = None
     selected = None
     active: set[str] = set()
@@ -62,7 +62,7 @@ def download_once(browser, context, page, click, *, max_bytes: int, timeout_ms: 
         guid = event.get("guid")
         if event.get("state") in {"completed", "canceled"}:
             active.discard(guid)  # Also for the extra downloads this operation cancels.
-        if guid != selected:
+        if not selected or guid != selected:
             return
         if failure is None and event.get("state") == "inProgress" and max(float(event.get("receivedBytes") or 0), float(event.get("totalBytes") or 0)) > max_bytes:
             failure = "Download exceeds the selected size limit"
@@ -74,6 +74,8 @@ def download_once(browser, context, page, click, *, max_bytes: int, timeout_ms: 
             failure = "Browser canceled the download"
 
     try:
+        control = browser.new_browser_cdp_session()
+        target = context.new_cdp_session(page)
         context_id = target.send("Target.getTargetInfo")["targetInfo"]["browserContextId"]
         with tempfile.TemporaryDirectory(prefix="ar-browser-download-",
                                          dir=_download_parent(temp_dir)) as directory:
@@ -102,6 +104,8 @@ def download_once(browser, context, page, click, *, max_bytes: int, timeout_ms: 
                                 break
                 if failure:
                     raise ValueError(failure)
+                if not selected:
+                    raise ValueError("The page did not start a download")
                 path = Path(directory) / selected
                 if path.is_symlink() or not path.is_file() or path.stat().st_size > max_bytes:
                     raise ValueError("Downloaded file failed its size/type check")
@@ -115,22 +119,34 @@ def download_once(browser, context, page, click, *, max_bytes: int, timeout_ms: 
                     control.send("Browser.setDownloadBehavior", {
                         "behavior": "deny", "browserContextId": context_id, "eventsEnabled": False,
                     })
-                    for guid in tuple(active):
-                        cancel(guid)
-                    page.wait_for_timeout(1)
                 except Exception:
                     # A context with uncertain download policy must not remain usable.
                     context.close()
-                control.remove_listener("Browser.downloadWillBegin", began)
-                control.remove_listener("Browser.downloadProgress", progress)
+                else:
+                    for guid in tuple(active):
+                        try:
+                            cancel(guid)
+                        except Exception:
+                            pass
+                    try:
+                        page.wait_for_timeout(1)
+                    except Exception:
+                        pass
+                try:
+                    control.remove_listener("Browser.downloadWillBegin", began)
+                    control.remove_listener("Browser.downloadProgress", progress)
+                except Exception:
+                    pass
     finally:
         # A closed context makes detach raise; the browser-level session must
         # still be detached and the original error kept.
-        try:
-            target.detach()
-        except Exception:
-            pass
-        try:
-            control.detach()
-        except Exception:
-            pass
+        if target is not None:
+            try:
+                target.detach()
+            except Exception:
+                pass
+        if control is not None:
+            try:
+                control.detach()
+            except Exception:
+                pass

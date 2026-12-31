@@ -94,8 +94,15 @@ def _parse_noncanonical_ipv4(host: str) -> ipaddress.IPv4Address | None:
     return ipaddress.IPv4Address(ipv4_int)
 
 
+_NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
+_NAT64_LOCAL_USE = ipaddress.ip_network("64:ff9b:1::/48")
+_IPV4_COMPATIBLE = ipaddress.ip_network("::/96")
+
+
 def _is_local_control_host(host: str) -> bool:
     normalized = host.lower().rstrip(".")
+    if normalized.startswith("[") and normalized.endswith("]"):
+        normalized = normalized[1:-1]
     if (
         normalized in {"localhost", "localhost.localdomain"}
         or normalized.endswith(".localhost")
@@ -110,8 +117,13 @@ def _is_local_control_host(host: str) -> bool:
         addr = _parse_noncanonical_ipv4(bare)
     if addr is None:
         return False
-    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
-        addr = addr.ipv4_mapped
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped is not None:
+            addr = addr.ipv4_mapped
+        elif addr in _NAT64_LOCAL_USE:
+            return True
+        elif addr in _NAT64_WELL_KNOWN or (addr in _IPV4_COMPATIBLE and int(addr) > 1):
+            addr = ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF)
     return addr.is_loopback or addr.is_unspecified
 
 
@@ -159,6 +171,29 @@ def _is_blocked_navigation_uri(
         return False
     except ValueError:
         return True
+
+
+def _attach_navigation_guards(
+    core,
+    on_navigation_starting,
+    on_frame_navigation_starting=None,
+) -> None:
+    """Attach main-frame and subframe navigation guards to a WebView2 core."""
+    core.NavigationStarting += on_navigation_starting
+    if hasattr(core, "FrameNavigationStarting"):
+        try:
+            core.FrameNavigationStarting += (
+                on_frame_navigation_starting or on_navigation_starting
+            )
+        except Exception:
+            pass
+
+
+def _begin_invoke_if_alive(form, action) -> None:
+    """Marshal work onto the WinForms UI thread only while the form handle is alive."""
+    if form.IsDisposed or form.Disposing or not form.IsHandleCreated:
+        raise RuntimeError("Browser window is closed")
+    form.BeginInvoke(action)
 
 
 def _run_windows_host(profile_dir: Path, initial_url: str | None, title: str) -> int:
@@ -376,6 +411,11 @@ def _run_windows_host_sta(profile_dir: Path, initial_url: str | None, title: str
             state["url"] = uri
         address.Text = uri
 
+    def _on_frame_navigation_starting(_sender, args) -> None:
+        uri = str(args.Uri or "")
+        if _is_blocked_navigation_uri(uri):
+            args.Cancel = True
+
     def _on_navigation_completed(_sender, args) -> None:
         core = core_ref[0]
         with state_lock:
@@ -436,7 +476,11 @@ def _run_windows_host_sta(profile_dir: Path, initial_url: str | None, title: str
         settings.AreHostObjectsAllowed = False
         settings.IsWebMessageEnabled = False
         settings.AreDefaultScriptDialogsEnabled = True
-        core.NavigationStarting += _on_navigation_starting
+        _attach_navigation_guards(
+            core,
+            _on_navigation_starting,
+            _on_frame_navigation_starting,
+        )
         core.NavigationCompleted += _on_navigation_completed
         core.SourceChanged += _on_source_changed
         core.DocumentTitleChanged += _on_title_changed
@@ -477,9 +521,7 @@ def _run_windows_host_sta(profile_dir: Path, initial_url: str | None, title: str
             finally:
                 done.set()
 
-        if form.IsDisposed or form.Disposing or not form.IsHandleCreated:
-            raise RuntimeError("Browser window is closed")
-        form.BeginInvoke(Action(wrapped))
+        _begin_invoke_if_alive(form, Action(wrapped))
         if not done.wait(timeout):
             raise TimeoutError("Timed out waiting for browser window")
         if box[1] is not None:
@@ -523,7 +565,7 @@ def _run_windows_host_sta(profile_dir: Path, initial_url: str | None, title: str
 
             task.GetAwaiter().OnCompleted(Action(on_done))
 
-        form.BeginInvoke(Action(start_capture))
+        _begin_invoke_if_alive(form, Action(start_capture))
         if not done.wait(20.0):
             raise TimeoutError("Screenshot capture timed out")
         if result[1] is not None:
@@ -864,8 +906,7 @@ class WindowsLiveBrowserController:
     def open_url(self, url: str) -> dict:
         validated = validate_live_browser_url(url, control_ports=self._control_ports)
         with self._lock:
-            was_running = self._proc is not None and self._proc.poll() is None
-            self._ensure_started(initial_url=None if was_running else validated)
+            self._ensure_started()
             result = self._call({"action": "navigate", "url": validated})
             return {"mode": "windows_webview2", "open": True, **result}
 
@@ -919,6 +960,9 @@ class WindowsLiveBrowserController:
                             pass
                 self._proc = None
             return {"closed": True, "clean": True}
+
+    def stop(self) -> dict:
+        return self.close()
 
 
 def main(argv: list[str] | None = None) -> int:

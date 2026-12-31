@@ -79,8 +79,15 @@ def _call(invoke, context, payload):
 def test_frozen_registry_payloads_reach_set_policy_begin_and_connect_token(world):
     manager, _manage, _invoke, registry = world
     connected = registry.invoke("connectors.manage", _ui("connect"), {
-        "action": "connect_token", "provider": "github", "token": TOKEN, "scopes": ["repo", "read:user"]})
+        "action": "connect_token", "provider": "github", "token": TOKEN, "scopes": []})
     assert connected.ok, connected.as_dict()
+    gmail_connected = registry.invoke("connectors.manage", _ui("connect-gmail"), {
+        "action": "connect_token", "provider": "gmail", "token": "gmail-token-value",
+        "scopes": ["https://www.googleapis.com/auth/gmail.readonly"]})
+    assert gmail_connected.ok, gmail_connected.as_dict()
+    unsupported = registry.invoke("connectors.manage", _ui("connect-bad-scope"), {
+        "action": "connect_token", "provider": "github", "token": TOKEN, "scopes": ["repo", "read:user"]})
+    assert not unsupported.ok and unsupported.error_code == "connectors.failed"
     connection = connected.as_dict()["result"]
     saved = registry.invoke("connectors.manage", _ui("policy"), {
         "action": "set_policy", "connection_id": connection["id"],

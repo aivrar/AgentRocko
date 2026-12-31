@@ -21,12 +21,17 @@ def configuration(args, *, total_vram_bytes):
                   (total_vram_bytes + 1024**2 - 1) // 1024**2 - args.vram_budget_mib)
     if reserve * 1024**2 >= total_vram_bytes:
         raise ValueError("ExL3 reservation leaves no GPU memory for the model")
+    if args.context <= 0 or args.capacity <= 0:
+        raise ValueError("ExL3 context and capacity must be positive integers")
+    cache_size = args.context * args.capacity
+    if cache_size % 256 != 0:
+        raise ValueError("ExL3 cache_size (context * capacity) must be a multiple of 256")
     return {
         "network": {"host": "127.0.0.1", "port": args.port, "disable_auth": True,
                     "allowed_origins": [], "disable_fetch_requests": True},
         "model": {"model_dir": str(model.parent), "model_name": model.name,
                   "backend": "exllamav3", "max_seq_len": args.context,
-                  "cache_size": args.context * args.capacity, "cache_mode": "Q8",
+                  "cache_size": cache_size, "cache_mode": "Q8",
                   "max_batch_size": args.capacity, "chunk_size": args.chunk_size,
                   "autosplit_reserve": [reserve], "vision": False, "tool_format": "auto",
                   "reasoning": True, "warmup": False, "inline_model_loading": False,

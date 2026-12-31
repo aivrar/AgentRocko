@@ -553,6 +553,17 @@ class AgentRockoMcpServer:
             return bool(authority.readable_stream_ids)
         return True
 
+    @staticmethod
+    def _envelope_fits(request_id: Any, result: Mapping[str, Any]) -> bool:
+        try:
+            _canonical_json(
+                {"jsonrpc": "2.0", "id": request_id, "result": result},
+                maximum=MAX_MCP_RESPONSE_BYTES,
+            )
+        except McpServerError:
+            return False
+        return True
+
     def _call_tool(self, name: Any, arguments: Any, request_id: Any) -> dict[str, Any]:
         if not isinstance(name, str) or _TOOL.fullmatch(name) is None:
             raise ValueError("tool name is invalid")
@@ -585,14 +596,32 @@ class AgentRockoMcpServer:
         )
         if response.ok:
             structured = response.result
-            text = _canonical_json(
+            structured_bytes = _canonical_json(
                 structured, maximum=MAX_MCP_RESPONSE_BYTES
-            ).decode("utf-8")
+            )
+            text = structured_bytes.decode("utf-8")
             result = {
                 "content": [{"type": "text", "text": text}],
                 "structuredContent": structured,
                 "isError": False,
             }
+            if (
+                len(structured_bytes) * 7 + 512 > MAX_MCP_RESPONSE_BYTES
+                and not self._envelope_fits(request_id, result)
+            ):
+                summary = json.dumps(
+                    {
+                        "note": "See structuredContent for the full bounded result.",
+                        "structured_content_bytes": len(structured_bytes),
+                        "truncated": True,
+                    },
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                )
+                result["content"] = [{"type": "text", "text": summary}]
+                if not self._envelope_fits(request_id, result):
+                    result["content"] = [{"type": "text", "text": ""}]
         else:
             structured = {
                 "error_code": response.error_code,

@@ -205,7 +205,7 @@ def scoped_arguments(connection: Mapping[str, Any], caller: ConnectorCaller, pro
         target = str(args.get(key) or '').casefold()
         scoped_ops = {'get_channel', 'list_channel_messages', 'send_channel_message'} if provider == 'discord' else {'get_chat', 'send_message'}
         if provider == 'telegram' and operation == 'ack_updates_through':
-            if not caller.local_ui and allowed:
+            if not caller.local_ui:
                 raise ConnectorPolicyError('This account-wide operation cannot be limited to allowed chats')
         else:
             if (writing or allowed) and operation not in scoped_ops:

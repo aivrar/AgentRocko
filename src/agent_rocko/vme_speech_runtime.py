@@ -303,7 +303,10 @@ class VmeSpeechBatchRuntime:
             head = b"".join(self.authority.artifacts.iter_verified_range(artifact, end_exclusive=min(artifact.size_bytes, 128*1024)))
             try:
                 with wave.open(io.BytesIO(head), "rb") as stream:
-                    duration = stream.getnframes()/stream.getframerate()
+                    framerate = stream.getframerate()
+                    nframes = stream.getnframes()
+                    if framerate > 0 and nframes > 0:
+                        duration = nframes / framerate
             except (wave.Error, EOFError):
                 pass  # Float WAV / extended headers use the same bounded probe as compressed audio.
         if duration is None:
@@ -322,7 +325,20 @@ class VmeSpeechBatchRuntime:
             streams = probe.get("streams", [])
             if len(streams) != 1:
                 raise ValueError("Speech output has no readable audio stream")
-            duration = float(streams[0].get("duration") or probe.get("format", {}).get("duration") or 0)
+            stream_row = streams[0] if isinstance(streams[0], Mapping) else {}
+            format_row = probe.get("format") if isinstance(probe.get("format"), Mapping) else {}
+            for candidate in (stream_row.get("duration"), format_row.get("duration")):
+                if candidate is None or isinstance(candidate, bool):
+                    continue
+                try:
+                    parsed = float(candidate)
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(parsed) and parsed > 0:
+                    duration = parsed
+                    break
+            if duration is None:
+                duration = 0.0
         if not math.isfinite(duration) or not .001 <= duration <= 86400:
             raise ValueError("Speech output duration is outside the timeline limit")
         return duration

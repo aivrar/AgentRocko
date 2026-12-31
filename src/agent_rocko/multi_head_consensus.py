@@ -18,6 +18,7 @@ from dataclasses import dataclass, replace
 import hashlib
 import json
 import re
+import threading
 import time
 from typing import Any, Callable, Mapping, Sequence
 
@@ -223,7 +224,11 @@ class RouteSlotInfo:
     def effective_slots(self) -> int:
         cap = max(1, int(self.capacity))
         avail = int(self.available_capacity)
-        return max(1, min(cap, avail if avail > 0 else cap))
+        if avail < 0:
+            return cap
+        if avail == 0:
+            return 1
+        return max(1, min(cap, avail))
 
 
 @dataclass(frozen=True)
@@ -260,7 +265,11 @@ def plan_consensus_heads(
     eligible = list(routes)
     if policy.pool_scope == "local_only":
         local_only = [r for r in eligible if r.privacy == "local_only"]
-        eligible = local_only if local_only else eligible
+        if not local_only:
+            raise ValueError(
+                "local_only consensus requires at least one eligible local_only model route"
+            )
+        eligible = local_only
     if not eligible:
         fallback_ref = default_route_ref or "configured-default"
         eligible = [RouteSlotInfo(route_ref=fallback_ref, capacity=1, available_capacity=1)]
@@ -312,9 +321,15 @@ def plan_consensus_heads(
         for i, r in enumerate(chosen)
     )
 
-    # Calculate true safe concurrency: sum of unique chosen routes' slot capacities, capped by head count.
+    # Calculate true safe concurrency: per-route min(assigned heads, effective_slots) summed across chosen routes.
+    chosen_by_ref: dict[str, RouteSlotInfo] = {}
+    head_counts: dict[str, int] = {}
+    for c in chosen:
+        chosen_by_ref[c.route_ref] = c
+        head_counts[c.route_ref] = head_counts.get(c.route_ref, 0) + 1
     unique_capacity = sum(
-        r.effective_slots() for r in {c.route_ref: c for c in chosen}.values()
+        min(head_counts[ref], r.effective_slots())
+        for ref, r in chosen_by_ref.items()
     )
     max_parallelism = max(1, min(len(planned), unique_capacity))
     sequential_fallback = len(planned) > 1 and max_parallelism == 1
@@ -460,22 +475,50 @@ class MultiHeadConsensusRunner:
         started = time.monotonic()
         plan = plan_consensus_heads(policy, available_routes, default_route_ref=default_route_ref)
         parent_id = policy.parent_request_id or request.request_id
+        eligible_routes = (
+            [r for r in available_routes if r.privacy == "local_only"]
+            if policy.pool_scope == "local_only"
+            else list(available_routes)
+        )
+        eligible_route_refs = (
+            {r.route_ref for r in eligible_routes}
+            if available_routes
+            else {h.route_ref for h in plan.heads}
+        )
+        route_slots: dict[str, int] = {}
+        for r in eligible_routes:
+            slots = r.effective_slots()
+            if r.route_ref not in route_slots:
+                route_slots[r.route_ref] = slots
+            else:
+                route_slots[r.route_ref] = min(route_slots[r.route_ref], slots)
+        route_semaphores: dict[str, threading.BoundedSemaphore] = {
+            ref: threading.BoundedSemaphore(route_slots.get(ref, 1))
+            for ref in {head.route_ref for head in plan.heads}
+        }
 
         # Stage 1: Execute planned candidate heads (parallel up to safe slot capacity; sequential for 1-slot local).
         raw_results: dict[str, tuple[PlannedHead, ModelExecutionResult | None, Exception | None, float]] = {}
 
         def _run_one(head: PlannedHead) -> tuple[PlannedHead, ModelExecutionResult | None, Exception | None, float]:
-            t0 = time.monotonic()
             if cancellation is not None and cancellation.is_set():
                 return head, None, ModelExecutionCancelled(cancellation_reason="cancelled"), 0.0
-            head_req_id = f"{parent_id}.mh.{head.head_id}"
-            note = _HEAD_ANGLE_NOTES[head.angle_index % len(_HEAD_ANGLE_NOTES)]
-            head_req = _augment_request_with_note(request, head_request_id=head_req_id, host_note=note)
+            sem = route_semaphores[head.route_ref]
+            sem.acquire()
             try:
-                res = execute_head(head_req, head.route_ref, cancellation)
-                return head, res, None, (time.monotonic() - t0) * 1000.0
-            except Exception as exc:
-                return head, None, exc, (time.monotonic() - t0) * 1000.0
+                t0 = time.monotonic()
+                if cancellation is not None and cancellation.is_set():
+                    return head, None, ModelExecutionCancelled(cancellation_reason="cancelled"), 0.0
+                head_req_id = f"{parent_id}.mh.{head.head_id}"
+                note = _HEAD_ANGLE_NOTES[head.angle_index % len(_HEAD_ANGLE_NOTES)]
+                head_req = _augment_request_with_note(request, head_request_id=head_req_id, host_note=note)
+                try:
+                    res = execute_head(head_req, head.route_ref, cancellation)
+                    return head, res, None, (time.monotonic() - t0) * 1000.0
+                except Exception as exc:
+                    return head, None, exc, (time.monotonic() - t0) * 1000.0
+            finally:
+                sem.release()
 
         if plan.max_parallelism <= 1 or len(plan.heads) == 1:
             for head in plan.heads:
@@ -521,10 +564,8 @@ class MultiHeadConsensusRunner:
             skeptic_route = (
                 plan.heads[-1].route_ref if len(plan.heads) > 1 else plan.heads[0].route_ref
             )
-            if available_routes and len(available_routes) > 1:
-                for r in available_routes:
-                    if policy.pool_scope == "local_only" and r.privacy != "local_only":
-                        continue
+            if eligible_routes and len(eligible_routes) > 1:
+                for r in eligible_routes:
                     if r.route_ref != succeeded[0][0].route_ref:
                         skeptic_route = r.route_ref
                         break
@@ -622,7 +663,11 @@ class MultiHeadConsensusRunner:
                     # Run one in-memory Judge / Tie-Breaker head over candidate answers.
                     tie_breaker_used = True
                     total_heads_run += 1
-                    judge_route = default_route_ref or succeeded[0][0].route_ref
+                    judge_route = (
+                        default_route_ref
+                        if default_route_ref and default_route_ref in eligible_route_refs
+                        else succeeded[0][0].route_ref
+                    )
                     candidate_ids = [h.head_id for h, _, _ in succeeded]
                     cand_block = "\n\n".join(
                         f"[{h.head_id} | route={h.route_ref}]\n{r.content}"

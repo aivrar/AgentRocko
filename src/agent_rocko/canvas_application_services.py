@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import atexit
 import hashlib
 import sqlite3
 import re
-from collections.abc import Mapping
+import threading
+import weakref
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from .application_services import (
@@ -148,7 +152,12 @@ def _store_unavailable() -> ApplicationServiceError:
 
 def build_canvas_application_service_bindings(
     authority: CanvasAuthority | None,
-    *, workspace: WorkspaceExperimentAuthority | None = None, fabric=None, previews=None,
+    *,
+    workspace: WorkspaceExperimentAuthority | None = None,
+    fabric=None,
+    previews=None,
+    control_ports: Iterable[int] = (),
+    live_browser: Any | None = None,
 ) -> tuple[ApplicationServiceBinding, ...]:
     """Bind bounded Canvas reads and mutations without assuming a frontend.
 
@@ -160,13 +169,42 @@ def build_canvas_application_service_bindings(
     if authority is not None and not isinstance(authority, CanvasAuthority):
         raise TypeError("authority must be CanvasAuthority or null")
 
-    live_browser_ref: list[Any] = [None]
+    bound_control_ports = tuple(
+        int(port)
+        for port in control_ports
+        if isinstance(port, int) and not isinstance(port, bool) and 1 <= port <= 65535
+    )
+    live_browser_lock = threading.Lock()
+    live_browser_ref: list[Any] = [live_browser]
 
     def _live_browser():
-        if live_browser_ref[0] is None:
-            from .windows_live_browser import WindowsLiveBrowserController
-            live_browser_ref[0] = WindowsLiveBrowserController()
-        return live_browser_ref[0]
+        with live_browser_lock:
+            if live_browser_ref[0] is None:
+                from .windows_live_browser import WindowsLiveBrowserController
+                live_browser_ref[0] = WindowsLiveBrowserController(
+                    control_ports=bound_control_ports
+                )
+            return live_browser_ref[0]
+
+    def _close_live_browser() -> dict[str, Any]:
+        with live_browser_lock:
+            ctrl = live_browser_ref[0]
+            live_browser_ref[0] = None
+        if ctrl is None:
+            return {"closed": True, "clean": True}
+        return ctrl.close()
+
+    _closer_ref = weakref.ref(_close_live_browser)
+
+    def _atexit_close_live_browser() -> None:
+        closer = _closer_ref()
+        if closer is not None:
+            try:
+                closer()
+            except Exception:
+                pass
+
+    atexit.register(_atexit_close_live_browser)
 
     def read(
         context: ApplicationServiceContext, payload: Mapping[str, Any]
@@ -587,6 +625,9 @@ def build_canvas_application_service_bindings(
             reason="Durable bounded Canvas authority is ready",
         )
 
+    manage.close_live_browser = _close_live_browser  # type: ignore[attr-defined]
+    read.close_live_browser = _close_live_browser  # type: ignore[attr-defined]
+
     return (
         ApplicationServiceBinding(
             "canvases.manage", manage, lambda: status("canvases.manage")
@@ -597,4 +638,28 @@ def build_canvas_application_service_bindings(
     )
 
 
-__all__ = ["build_canvas_application_service_bindings"]
+def close_canvas_live_browser(
+    bindings: Iterable[ApplicationServiceBinding],
+) -> dict[str, Any]:
+    """Close any live browser host lazily opened by Canvas service bindings."""
+    for binding in bindings:
+        closer = getattr(binding.handler, "close_live_browser", None)
+        if callable(closer):
+            return closer()
+    return {"closed": True, "clean": True}
+
+
+@dataclass
+class CanvasLiveBrowserShutdownParticipant:
+    bindings: tuple[ApplicationServiceBinding, ...]
+    participant_id: str = "canvas-live-browser"
+
+    def stop(self) -> dict[str, Any]:
+        return close_canvas_live_browser(self.bindings)
+
+
+__all__ = [
+    "CanvasLiveBrowserShutdownParticipant",
+    "build_canvas_application_service_bindings",
+    "close_canvas_live_browser",
+]

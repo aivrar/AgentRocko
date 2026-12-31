@@ -97,6 +97,7 @@ STEM_OPERATION_SCHEMA_VERSION = 1
 MAX_STEM_SOURCE_BYTES = 512 * 1024 * 1024
 _ARTIFACT_ID_RE = re.compile(r"\Asha256:[0-9a-f]{64}\Z")
 _DEVICE_RE = re.compile(r"\A(?:auto|cpu|cuda:[0-9]{1,2})\Z")
+_OPERATION_ID_RE = re.compile(r"\A[A-Za-z0-9._-]{1,160}\Z")
 _OUTPUT_FORMATS = {
     "wav": "audio/wav",
     "flac": "audio/flac",
@@ -162,17 +163,36 @@ DEFAULT_STEM_MODEL_ID = "htdemucs_ft"
 
 
 def _discover_isolated_separator_python(state_root: Path | None) -> Path | None:
-    """Locate an optional isolated `audio.separator` Python interpreter if installed."""
+    """Locate an optional isolated `audio-separator` Python interpreter if installed."""
     if state_root is None:
         return None
-    candidates = (
-        state_root / "components" / "runtime" / "components" / "audio.separator" / "runtime" / "bin" / "python",
-        state_root / "components" / "runtime" / "components" / "audio.separator" / "runtime" / "Scripts" / "python.exe",
-        state_root / "components" / "audio.separator" / "runtime" / "bin" / "python",
+    component_roots = (
+        state_root / "components" / "audio-separator",
+        state_root / "components" / "runtime" / "components" / "audio-separator",
+        state_root / "components" / "audio.separator",
+        state_root / "components" / "runtime" / "components" / "audio.separator",
     )
-    for cand in candidates:
-        if cand.is_file() and not cand.is_symlink():
-            return cand
+    interpreter_relpaths = (
+        Path("runtime") / "python" / "bin" / "python3.12",
+        Path("runtime") / "python" / "bin" / "python3",
+        Path("runtime") / "python" / "bin" / "python",
+        Path("runtime") / "python" / "python.exe",
+        Path("runtime") / "bin" / "python3.12",
+        Path("runtime") / "bin" / "python",
+        Path("runtime") / "Scripts" / "python.exe",
+    )
+    for comp_root in component_roots:
+        resolved_root = comp_root.resolve(strict=False)
+        for rel in interpreter_relpaths:
+            cand = comp_root / rel
+            if not cand.is_file():
+                continue
+            try:
+                resolved_cand = cand.resolve(strict=True)
+            except OSError:
+                continue
+            if resolved_cand.is_relative_to(resolved_root) and resolved_cand.is_file():
+                return cand
     return None
 
 
@@ -206,6 +226,7 @@ class StemSeparationRuntime:
         self._explicit_python = python_executable
         self._worker_runner = worker_runner
         self._store_lock = threading.RLock()
+        self._lock = threading.RLock()
         self._store: DurableJobDocumentStore | None = None
         self._active_procs: dict[str, subprocess.Popen[str]] = {}
 
@@ -370,9 +391,12 @@ class StemSeparationRuntime:
         self, context: ApplicationServiceContext, payload: Mapping[str, Any]
     ) -> dict[str, Any]:
         plan = self.plan(payload)
-        operation_id = str(payload.get("operation_id") or "").strip()
-        if not operation_id or len(operation_id) > 160:
-            raise ValueError("operation_id must be bounded nonempty text")
+        raw_op_id = payload.get("operation_id")
+        operation_id = raw_op_id.strip() if isinstance(raw_op_id, str) else ""
+        if not _OPERATION_ID_RE.fullmatch(operation_id) or operation_id in {".", ".."}:
+            raise ValueError(
+                "operation_id must match ^[A-Za-z0-9._-]{1,160}$ without path separators"
+            )
         idem = normalize_product_idempotency_key(payload.get("idempotency_key"))
 
         request_hash = hashlib.sha256(
@@ -413,6 +437,12 @@ class StemSeparationRuntime:
             raise ApplicationServiceError(first["code"], first["message"], status=status_code)
 
         spec = STEM_MODEL_REGISTRY[plan["model_id"]]
+        if context.cancelled():
+            raise ApplicationServiceError(
+                "media.audio.stem_cancelled",
+                "Stem separation was cancelled",
+                status=409,
+            )
         source_manifest, source_path = self.artifact_store.resolve_verified_path(
             plan["source_artifact_id"], cancel_check=context.cancelled
         )
@@ -456,7 +486,13 @@ class StemSeparationRuntime:
                 "device": plan["device"],
             }
             (scratch_dir / "out").mkdir(parents=True, exist_ok=True)
-            worker_out = self._run_worker(operation_id, job_spec, scratch_dir, timeout_seconds=1800.0)
+            worker_out = self._run_worker(
+                operation_id,
+                job_spec,
+                scratch_dir,
+                timeout_seconds=1800.0,
+                cancel_check=context.cancelled,
+            )
 
             imported_stems: list[dict[str, Any]] = []
             created_refs: list[ProductArtifactReference] = []
@@ -593,7 +629,8 @@ class StemSeparationRuntime:
                 "media.audio.stem_failed", str(exc)[:400], status=503
             ) from None
         finally:
-            self._active_procs.pop(operation_id, None)
+            with self._lock:
+                self._active_procs.pop(operation_id, None)
             shutil.rmtree(scratch_dir, ignore_errors=True)
 
     def _run_worker(
@@ -603,6 +640,7 @@ class StemSeparationRuntime:
         scratch_dir: Path,
         *,
         timeout_seconds: float,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> dict[str, Any]:
         if self._worker_runner is not None:
             return self._worker_runner(job_spec, scratch_dir, timeout_seconds)
@@ -617,11 +655,23 @@ class StemSeparationRuntime:
         worker_script = Path(__file__).with_name("media_audio_stem_worker.py")
         cache_dir = scratch_dir / "tmp"
         cache_dir.mkdir(parents=True, exist_ok=True)
+        xdg_cache = os.environ.get("XDG_CACHE_HOME")
+        if not xdg_cache:
+            xdg_path = cache_dir / "xdg"
+            xdg_path.mkdir(parents=True, exist_ok=True)
+            xdg_cache = str(xdg_path)
+        torch_home = os.environ.get("TORCH_HOME")
+        if not torch_home:
+            torch_path = cache_dir / "torch"
+            torch_path.mkdir(parents=True, exist_ok=True)
+            torch_home = str(torch_path)
         env = {
             "PATH": os.environ.get("PATH", ""),
             "TEMP": str(cache_dir),
             "TMP": str(cache_dir),
             "TMPDIR": str(cache_dir),
+            "XDG_CACHE_HOME": xdg_cache,
+            "TORCH_HOME": torch_home,
             "HF_HUB_OFFLINE": "1",
             "TRANSFORMERS_OFFLINE": "1",
             "AUDIO_SEPARATOR_OFFLINE": "1",
@@ -629,6 +679,10 @@ class StemSeparationRuntime:
             "PYTHONNOUSERSITE": "1",
             "PYTHONDONTWRITEBYTECODE": "1",
         }
+        for passthrough_key in ("LD_LIBRARY_PATH", "SystemRoot", "WINDIR", "COMSPEC", "PATHEXT"):
+            passthrough_val = os.environ.get(passthrough_key)
+            if passthrough_val:
+                env[passthrough_key] = passthrough_val
         device = str(job_spec.get("device") or "auto").lower()
         if device == "cpu":
             env["CUDA_VISIBLE_DEVICES"] = ""
@@ -643,22 +697,54 @@ class StemSeparationRuntime:
         }
         if os.name == "posix":
             popen_kwargs["start_new_session"] = True
+        if cancel_check is not None and cancel_check():
+            raise ApplicationServiceError(
+                "media.audio.stem_cancelled",
+                "Stem separation was cancelled",
+                status=409,
+            )
         proc = subprocess.Popen(
             [str(py_exec), "-I", "-B", str(worker_script)],
             **popen_kwargs,
         )
-        self._active_procs[operation_id] = proc
+        with self._lock:
+            self._active_procs[operation_id] = proc
+        payload_text: str | None = json.dumps(job_spec) + "\n"
+        deadline = time.monotonic() + max(0.0, float(timeout_seconds))
+        stdout = ""
+        stderr = ""
         try:
-            stdout, stderr = proc.communicate(
-                input=json.dumps(job_spec) + "\n", timeout=timeout_seconds
-            )
-        except subprocess.TimeoutExpired:
-            _terminate_process_group(proc, grace_seconds=2.0)
-            try:
-                proc.communicate(timeout=2.0)
-            except Exception:
-                pass
-            raise RuntimeError("Stem separation timed out") from None
+            while True:
+                if cancel_check is not None and cancel_check():
+                    _terminate_process_group(proc, grace_seconds=2.0)
+                    try:
+                        proc.communicate(timeout=2.0)
+                    except Exception:
+                        pass
+                    raise ApplicationServiceError(
+                        "media.audio.stem_cancelled",
+                        "Stem separation was cancelled",
+                        status=409,
+                    )
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    _terminate_process_group(proc, grace_seconds=2.0)
+                    try:
+                        proc.communicate(timeout=2.0)
+                    except Exception:
+                        pass
+                    raise RuntimeError("Stem separation timed out") from None
+                try:
+                    stdout, stderr = proc.communicate(
+                        input=payload_text, timeout=min(0.2, remaining)
+                    )
+                    break
+                except subprocess.TimeoutExpired:
+                    payload_text = None
+        finally:
+            with self._lock:
+                if self._active_procs.get(operation_id) is proc:
+                    self._active_procs.pop(operation_id, None)
         if proc.returncode != 0:
             raise RuntimeError(
                 f"Stem separation worker exited with {proc.returncode}: {(stderr or stdout).strip()[:300]}"
@@ -678,7 +764,8 @@ class StemSeparationRuntime:
 
     def cancel(self, context: ApplicationServiceContext, operation_id: str) -> dict[str, Any]:
         snap = self._require_owned(context, operation_id)
-        proc = self._active_procs.get(operation_id)
+        with self._lock:
+            proc = self._active_procs.get(operation_id)
         if proc is not None and proc.poll() is None:
             _terminate_process_group(proc, grace_seconds=5.0)
         doc = snap.document
@@ -709,7 +796,9 @@ class StemSeparationRuntime:
     def recover(self, context: ApplicationServiceContext, operation_id: str) -> dict[str, Any]:
         snap = self._require_owned(context, operation_id)
         doc = snap.document
-        if doc.get("state") == "running" and operation_id not in self._active_procs:
+        with self._lock:
+            is_active = operation_id in self._active_procs
+        if doc.get("state") == "running" and not is_active:
             updated = {
                 **doc,
                 "state": "failed",

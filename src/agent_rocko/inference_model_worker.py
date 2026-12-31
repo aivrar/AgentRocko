@@ -288,7 +288,7 @@ class InferencePrivateClient:
         if (payload.get("status") != "ready"
                 or payload.get("served_model_name") != self.served_model_id
                 or type(context) is not int or not 512 <= context <= 2_097_152
-                or type(input_limit) is not int or not 512 <= input_limit <= context
+                or type(input_limit) is not int or not min(512, max(1, context - 16)) <= input_limit <= context
                 or type(pool) is not int or not input_limit <= pool <= 2_097_152 * 256
                 or type(slots) is not int or slots != capacity
                 or type(effective) is not int or effective < capacity):

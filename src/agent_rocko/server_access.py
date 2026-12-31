@@ -283,11 +283,14 @@ class ServerAccessManager:
             raise ValueError("Configure the network addresses first")
         # These two become arguments of an elevated command, so they are checked again here.
         listen, connect = _interface(config["public_host"]), _interface(config["listen_address"])
+        ca = self.root / "network-ca.pem"
+        if not ca.is_file() or ca.is_symlink():
+            raise ValueError("Enable HTTPS network access first to generate the network CA")
+        identity = hashlib.sha256(ca.read_bytes()).hexdigest()[:16]
         from .product_source import resolve_product_source_root
         script = resolve_product_source_root() / "packaging/windows/configure_network_access.ps1"
         converted = subprocess.run(["wslpath", "-w", str(script)], capture_output=True, text=True, timeout=3, check=True).stdout.strip()
         if not converted or '"' in converted: raise ValueError("The Windows helper path is invalid")
-        identity = hashlib.sha256((self.root / "network-ca.pem").read_bytes()).hexdigest()[:16]
         state_path = self.root / ("network-windows-" + identity + ".json")
         state_windows = subprocess.run(["wslpath", "-w", str(state_path)], capture_output=True, text=True, timeout=3, check=True).stdout.strip()
         if not state_windows or '"' in state_windows: raise ValueError("The Windows state path is invalid")

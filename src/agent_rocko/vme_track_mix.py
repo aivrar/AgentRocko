@@ -90,7 +90,7 @@ def apply_track_mix(timeline: Mapping[str, Any], clips: Sequence[MutableMapping[
         kind = _clip_kind(clip)
         solo = track.get("solo") is True
         is_audio_track = track.get("type") == "audio"
-        muted = track.get("muted") is True
+        muted = track["muted"] is True if "muted" in track else bool(clip.get("track_muted"))
         if audio_solo:
             muted = muted or not is_audio_track or not solo
         elif kind != "audio" and not is_audio_track and visual_solo and not solo:
