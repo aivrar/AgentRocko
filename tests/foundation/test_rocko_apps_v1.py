@@ -854,3 +854,157 @@ def test_app_gpu_broker_non_vram_refusal_reports_resources_unavailable():
     assert exc.value.status == 409
     assert "cpu_millicores" in exc.value.message
 
+
+def test_start_job_concurrent_burst_never_exceeds_max_concurrent_cap(tmp_path: Path, monkeypatch):
+    import concurrent.futures
+    import threading
+    import time
+    from agent_rocko import rocko_apps_host as rah
+
+    host = RockoAppsHost(apps_root=tmp_path / "apps", state_root=tmp_path / "state")
+    src = tmp_path / "burst-app"
+    (src / "src").mkdir(parents=True)
+    (src / "ui").mkdir(parents=True)
+    (src / "ui" / "index.html").write_text("<!doctype html><html><body>ok</body></html>", encoding="utf-8")
+    (src / "src" / "main.py").write_text(
+        "import json, sys, time\n"
+        "req = json.loads(sys.stdin.readline())\n"
+        "time.sleep(0.4)\n"
+        "sys.stdout.write(json.dumps({'ok': True, 'job': req.get('job_id')}) + '\\n')\n"
+        "sys.stdout.flush()\n",
+        encoding="utf-8",
+    )
+    (src / "rocko-app.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "app_id": "burst-app",
+                "name": "Burst App",
+                "version": "0.1.0",
+                "description": "Concurrency cap regression test app.",
+                "tier": 2,
+                "uses_rocko_components": [],
+                "isolate_from_shared": True,
+                "python": {"version": "3.14.7", "entrypoint": "src/main.py", "requirements": []},
+                "ui": {"entrypoint": "ui/index.html"},
+                "permissions": ["data.read", "data.write"],
+                "tools": [
+                    {
+                        "name": "slow_job",
+                        "description": "Slow background job",
+                        "handler": "python",
+                        "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+                        "output_schema": {"type": "object", "properties": {}, "additionalProperties": True},
+                        "permissions": ["data.read", "data.write"],
+                    }
+                ],
+                "source": {"kind": "local"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    plan = host.preflight(source_kind="local", local_path=str(src), principal_id="user")
+    host.install(plan_id=plan["plan_id"], principal_id="user", install_packages=False)
+
+    # Widen the old TOCTOU window between limit check and job row insertion.
+    orig_create = rah._create_job_row
+    peak_active = 0
+    peak_lock = threading.Lock()
+
+    def _slow_create(*args, **kwargs):
+        nonlocal peak_active
+        with host._jobs_lock:
+            cur = len(host._active_jobs)
+        with peak_lock:
+            peak_active = max(peak_active, cur)
+        time.sleep(0.05)
+        return orig_create(*args, **kwargs)
+
+    monkeypatch.setattr(rah, "_create_job_row", _slow_create)
+
+    total_calls = rah.MAX_CONCURRENT_APP_JOBS + 8
+    barrier = threading.Barrier(total_calls)
+
+    def _fire(_idx: int):
+        barrier.wait(timeout=5.0)
+        try:
+            res = host.start_job(app_id="burst-app", tool="slow_job", arguments={})
+            return ("ok", res["job"]["job_id"])
+        except RockoAppError as err:
+            return ("err", err.code, err.status)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=total_calls) as ex:
+        outcomes = list(ex.map(_fire, range(total_calls)))
+
+    oks = [o for o in outcomes if o[0] == "ok"]
+    errs = [o for o in outcomes if o[0] == "err"]
+    assert len(oks) == rah.MAX_CONCURRENT_APP_JOBS
+    assert len(errs) == 8
+    assert all(code == "apps.busy" and status == 429 for _, code, status in errs)
+    assert peak_active <= rah.MAX_CONCURRENT_APP_JOBS
+
+    # Wait briefly for spawned jobs to finish cleanly so tmp_path cleanup has zero open handles.
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline:
+        with host._jobs_lock:
+            if not host._active_jobs:
+                break
+        time.sleep(0.05)
+    with host._jobs_lock:
+        assert len(host._active_jobs) == 0
+
+
+def test_start_job_releases_reserved_slot_on_gpu_lease_failure(tmp_path: Path):
+    def _failing_acquire(*args, **kwargs):
+        raise RockoAppError("apps.gpu_busy", "GPU busy", status=409)
+
+    host = RockoAppsHost(
+        apps_root=tmp_path / "apps",
+        state_root=tmp_path / "state",
+        gpu_lease_acquire=_failing_acquire,
+    )
+    src = tmp_path / "gpu-fail-app"
+    (src / "src").mkdir(parents=True)
+    (src / "ui").mkdir(parents=True)
+    (src / "ui" / "index.html").write_text("<!doctype html><html><body>ok</body></html>", encoding="utf-8")
+    (src / "src" / "main.py").write_text("import sys; sys.stdout.write('{\"ok\":true}\\n')\n", encoding="utf-8")
+    (src / "rocko-app.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "app_id": "gpu-fail-app",
+                "name": "GPU Fail App",
+                "version": "0.1.0",
+                "description": "Tests slot rollback when GPU lease fails.",
+                "tier": 2,
+                "uses_rocko_components": [],
+                "isolate_from_shared": True,
+                "python": {"version": "3.14.7", "entrypoint": "src/main.py", "requirements": []},
+                "resources": {"gpu": True, "min_vram_mb": 4096, "max_timeout_seconds": 60},
+                "ui": {"entrypoint": "ui/index.html"},
+                "permissions": ["data.read", "gpu.use"],
+                "tools": [
+                    {
+                        "name": "run_gpu",
+                        "description": "GPU job",
+                        "handler": "python",
+                        "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+                        "output_schema": {"type": "object", "properties": {}, "additionalProperties": True},
+                        "permissions": ["data.read", "gpu.use"],
+                    }
+                ],
+                "source": {"kind": "local"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    plan = host.preflight(source_kind="local", local_path=str(src), principal_id="user")
+    host.install(plan_id=plan["plan_id"], principal_id="user", install_packages=False)
+
+    with pytest.raises(RockoAppError) as exc:
+        host.start_job(app_id="gpu-fail-app", tool="run_gpu", arguments={})
+    assert exc.value.code == "apps.gpu_busy"
+    with host._jobs_lock:
+        assert len(host._active_jobs) == 0
+
+

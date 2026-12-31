@@ -2981,15 +2981,20 @@ class RockoAppsHost:
                 )
             except subprocess.TimeoutExpired as exc:
                 _terminate_pid_group(proc_p.pid, wait_proc=proc_p, grace_s=2.0)
+                raise RockoAppError(
+                    "apps.timeout", f"App tool '{tool}' exceeded timeout", status=504
+                ) from exc
+            except Exception:
+                if proc_p.poll() is None:
+                    _terminate_pid_group(proc_p.pid, wait_proc=proc_p, grace_s=2.0)
+                raise
+            finally:
                 for pipe in (proc_p.stdin, proc_p.stdout, proc_p.stderr):
                     if pipe is not None:
                         try:
                             pipe.close()
                         except Exception:
                             pass
-                raise RockoAppError(
-                    "apps.timeout", f"App tool '{tool}' exceeded timeout", status=504
-                ) from exc
             if len(stdout_bytes) > MAX_INVOKE_STDOUT_BYTES:
                 raise RockoAppError("apps.too_large", "App tool stdout exceeded 40 KiB limit", status=502)
             raw_lines = [ln for ln in stdout_bytes.decode("utf-8", errors="replace").splitlines() if ln.strip()]
@@ -3177,14 +3182,6 @@ class RockoAppsHost:
             if not db_path.is_file():
                 _init_app_sqlite(db_path)
 
-        with self._jobs_lock:
-            if len(self._active_jobs) >= MAX_CONCURRENT_APP_JOBS:
-                raise RockoAppError(
-                    "apps.busy",
-                    f"Maximum concurrent app jobs ({MAX_CONCURRENT_APP_JOBS}) reached",
-                    status=429,
-                )
-
         max_allowed_s = float(
             manifest.resources.max_timeout_seconds
             if manifest.resources is not None
@@ -3201,30 +3198,50 @@ class RockoAppsHost:
             or bool(gpu_device)
             or bool(gpu_vram_mb and int(gpu_vram_mb) > 0)
         )
+        if wants_gpu and "gpu.use" not in manifest.permissions:
+            raise RockoAppError(
+                "apps.permission_denied",
+                f"App '{app_id}' must declare 'gpu.use' permission to reserve a GPU",
+                status=403,
+            )
         manifest_min_vram = int(manifest.resources.min_vram_mb) if manifest.resources else 0
         min_vram = max(manifest_min_vram, int(gpu_vram_mb)) if gpu_vram_mb is not None else manifest_min_vram
         job_id = f"job-{uuid.uuid4().hex[:12]}"
+        handle = _RunningJobHandle(
+            app_id=app_id,
+            job_id=job_id,
+            db_path=db_path,
+            cancel_event=threading.Event(),
+            gpu_lease_id=None,
+        )
+
+        # Atomically check and reserve the concurrency slot before GPU/SQLite I/O
+        # so concurrent start_job bursts cannot slip past MAX_CONCURRENT_APP_JOBS.
+        with self._jobs_lock:
+            if len(self._active_jobs) >= MAX_CONCURRENT_APP_JOBS:
+                raise RockoAppError(
+                    "apps.busy",
+                    f"Maximum concurrent app jobs ({MAX_CONCURRENT_APP_JOBS}) reached",
+                    status=429,
+                )
+            self._active_jobs[job_id] = handle
 
         reserved_device: str | None = None
         lease_id: str | None = None
-        if wants_gpu:
-            if "gpu.use" not in manifest.permissions:
-                raise RockoAppError(
-                    "apps.permission_denied",
-                    f"App '{app_id}' must declare 'gpu.use' permission to reserve a GPU",
-                    status=403,
-                )
-            lease = self._acquire_gpu_lease(
-                app_id,
-                job_id,
-                min_vram,
-                gpu_device,
-                timeout_seconds=effective_timeout,
-            )
-            reserved_device = lease.get("device")
-            lease_id = lease.get("lease_id")
-
         try:
+            if wants_gpu:
+                lease = self._acquire_gpu_lease(
+                    app_id,
+                    job_id,
+                    min_vram,
+                    gpu_device,
+                    timeout_seconds=effective_timeout,
+                )
+                reserved_device = lease.get("device")
+                lease_id = lease.get("lease_id")
+                with self._jobs_lock:
+                    handle.gpu_lease_id = lease_id
+
             job_row = _create_job_row(
                 db_path,
                 job_id=job_id,
@@ -3234,15 +3251,6 @@ class RockoAppsHost:
                 gpu_lease_id=lease_id,
                 timeout_seconds=effective_timeout,
             )
-            handle = _RunningJobHandle(
-                app_id=app_id,
-                job_id=job_id,
-                db_path=db_path,
-                cancel_event=threading.Event(),
-                gpu_lease_id=lease_id,
-            )
-            with self._jobs_lock:
-                self._active_jobs[job_id] = handle
 
             cmd, env = self.resolver.build_python_launch(
                 app_dir,
