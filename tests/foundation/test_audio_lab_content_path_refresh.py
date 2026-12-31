@@ -77,7 +77,7 @@ def test_optional_variant_error_keeps_unrelated_catalog_and_valid_facts(tmp_path
 
     monkeypatch.setattr(manager, 'variant_content', content)
     result = _binding(tmp_path, manager).handler(_context(), {'action': 'catalog'})
-    assert len(result['engines']) == 13  # red1: YuE2 (omni.yue2) added
+    assert len(result['engines']) == 14  # red1: YuE2 (omni.yue2) + GroovaMusic (omni.groova-music) added
     audio = next(record for record in result['engines'] if record['definition']['engine_id'] == 'audio_lab')
     assert audio['variant_content_errors'] == [
         {'variant_id': 'sao-open-1.0', 'code': 'omni.variant_content_unavailable'}]
