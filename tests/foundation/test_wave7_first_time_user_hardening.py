@@ -562,8 +562,9 @@ def test_venv_resolver_forwards_proxy_and_ca_env_to_uv_venv_and_pip(
         state_root=tmp_path,
         pip_runner=lambda _cmd, env: captured_envs.setdefault("pip", dict(env)),
     )
+    target_py_ver = "3.12.9" if sys.version_info[:2] == (3, 11) else "3.11.9"
     resolved_py, _ver, matches = resolver.resolve_python_interpreter(
-        "3.11.9", allow_install=True, cache_dir=tmp_path / "cache"
+        target_py_ver, allow_install=True, cache_dir=tmp_path / "cache"
     )
     assert resolved_py == fake_py
     assert matches is False
@@ -578,7 +579,7 @@ def test_venv_resolver_forwards_proxy_and_ca_env_to_uv_venv_and_pip(
             "uses_rocko_components": [],
             "isolate_from_shared": True,
             "python": {
-                "version": "3.11.9",
+                "version": target_py_ver,
                 "entrypoint": "src/main.py",
                 "requirements": ["demo-pkg==1.0.0"],
             },
