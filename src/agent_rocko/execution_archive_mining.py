@@ -35,6 +35,8 @@ def mine_tool_patterns(
         tool_id = row.get("tool_id")
         if not isinstance(tool_id, str) or not tool_id:
             continue
+        if str(row.get("status") or "") == "prepared":
+            continue
         key = (str(row["capsule_id"]), str(row["operation_id"]))
         grouped[key].append(row)
 

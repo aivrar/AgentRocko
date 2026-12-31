@@ -394,6 +394,9 @@ class ExecutionArchiveIndex:
         if status is not None:
             clauses.append("status=?")
             params.append(status)
+        else:
+            clauses.append("status!=?")
+            params.append("prepared")
         params.append(window_limit)
         with self._connect() as db:
             rows = [

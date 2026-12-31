@@ -154,6 +154,44 @@ def test_mine_tool_patterns_extracts_repeated_sequences():
     assert mine_tool_patterns([], min_support=2) == []
 
 
+def test_mine_tool_patterns_ignores_prepared_rows_paired_with_terminal_outcomes():
+    rows = []
+    seq = 1
+    for op_idx in range(1, 5):
+        op_id = f"op-prep-{op_idx}"
+        for tool in ("source.search", "source.read", "pytest.run"):
+            rows.append({
+                "record_id": f"rp-{seq}",
+                "capsule_id": "worker-1",
+                "stream_id": f"op/{op_id}",
+                "sequence": seq,
+                "operation_id": op_id,
+                "workload_id": f"w-{op_idx}",
+                "tool_id": tool,
+                "status": "prepared",
+            })
+            seq += 1
+            rows.append({
+                "record_id": f"rt-{seq}",
+                "capsule_id": "worker-1",
+                "stream_id": f"op/{op_id}",
+                "sequence": seq,
+                "operation_id": op_id,
+                "workload_id": f"w-{op_idx}",
+                "tool_id": tool,
+                "status": "succeeded" if op_idx <= 3 else "failed",
+            })
+            seq += 1
+
+    patterns = mine_tool_patterns(rows, min_support=3)
+    seqs = [tuple(p["tool_sequence"]) for p in patterns]
+    assert ("source.search", "source.read", "pytest.run") in seqs
+    assert ("source.search", "source.search") not in seqs
+    top = next(p for p in patterns if tuple(p["tool_sequence"]) == ("source.search", "source.read", "pytest.run"))
+    assert top["support"] == 4
+    assert top["success_rate"] == 0.75
+
+
 def test_default_own_archive_access_and_cross_role_archive_grants(tmp_path: Path):
     fabric = _fabric(tmp_path)
     registry = build_application_service_registry(build_orchestrator_application_service_bindings(fabric))
