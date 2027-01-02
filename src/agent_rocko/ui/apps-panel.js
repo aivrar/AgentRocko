@@ -13,8 +13,10 @@ export const APPS_PANEL_LIMITS = Object.freeze({
   minFrameHeightPx: 180,
   maxFrameHeightPx: 2400,
   pollActiveMs: 2000,
-  pollIdleMs: 8000,
+  pollIdleMs: 3000,
 });
+
+const ACTIVE_STAGE_APP_KEY = "agent-rocko.active-canvas-app";
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
 const LIGHT_THEME_IDS = new Set(["light", "daylight", "sand"]);
@@ -349,6 +351,38 @@ export function mountCanvasAppHost({
     }
   }
 
+  async function runPollCheck() {
+    if (disposed || suspended) return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    try {
+      const detail = await fetchDetail({ poll: true });
+      if (!disposed && !suspended && Number(detail?.state_revision) > cachedRevision && cacheDetail(detail)) {
+        lastChangeMs = Date.now();
+        if (!frameReady) {
+          frameReady = true;
+          postHostInitPayload();
+          return;
+        }
+        postToFrame({
+          protocol: "rocko-app-bridge",
+          version: BRIDGE_VERSION,
+          type: "host.state.changed",
+          app_id: appId,
+          session_nonce: sessionNonce,
+          state_revision: lastSeenRevision,
+          changed_at_ns: detail.updated_at_ns || 0,
+          actor: detail.last_actor || { kind: "system", id: "host", label: "Host" },
+          tool: detail.last_tool || "",
+          summary: "",
+          state: detail.state || {},
+          recent_activity: detail.recent_activity || [],
+        });
+      }
+    } catch {
+      // Silent backoff on transient poll failure; no retry storm.
+    }
+  }
+
   function schedulePoll() {
     if (disposed || suspended) return;
     clearTimeout(pollTimer);
@@ -357,37 +391,8 @@ export function mountCanvasAppHost({
         ? APPS_PANEL_LIMITS.pollActiveMs
         : APPS_PANEL_LIMITS.pollIdleMs;
     pollTimer = setTimeout(async () => {
-      if (disposed || suspended) return;
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-        schedulePoll();
-        return;
-      }
       try {
-        const detail = await fetchDetail({ poll: true });
-        if (!disposed && !suspended && Number(detail?.state_revision) > cachedRevision && cacheDetail(detail)) {
-          lastChangeMs = Date.now();
-          if (!frameReady) {
-            frameReady = true;
-            postHostInitPayload();
-            return;
-          }
-          postToFrame({
-            protocol: "rocko-app-bridge",
-            version: BRIDGE_VERSION,
-            type: "host.state.changed",
-            app_id: appId,
-            session_nonce: sessionNonce,
-            state_revision: lastSeenRevision,
-            changed_at_ns: detail.updated_at_ns || 0,
-            actor: detail.last_actor || { kind: "system", id: "host", label: "Host" },
-            tool: detail.last_tool || "",
-            summary: "",
-            state: detail.state || {},
-            recent_activity: detail.recent_activity || [],
-          });
-        }
-      } catch {
-        // Silent backoff on transient poll failure; no retry storm.
+        await runPollCheck();
       } finally {
         schedulePoll();
       }
@@ -564,7 +569,12 @@ export function mountCanvasAppHost({
     resume() {
       if (disposed) return;
       suspended = false;
-      schedulePoll();
+      clearTimeout(pollTimer);
+      if (frameReady) {
+        runPollCheck().finally(() => schedulePoll());
+      } else {
+        schedulePoll();
+      }
     },
     dispose() {
       disposed = true;
@@ -589,6 +599,7 @@ export function createAppsPanel({
   navigate = null,
   notify = null,
   openInCanvas = null,
+  storage = null,
 }) {
   let disposed = false;
   let suspended = false;
@@ -604,8 +615,26 @@ export function createAppsPanel({
   let searchStatus = "idle";
   let searchError = null;
   let activeCanvasHost = null;
+  const readRememberedStageApp = () => {
+    try {
+      const saved = storage?.getItem?.(ACTIVE_STAGE_APP_KEY);
+      return saved && validateAppId(saved) ? saved : null;
+    } catch {
+      return null;
+    }
+  };
+  const writeRememberedStageApp = (appId) => {
+    try {
+      if (appId && validateAppId(appId)) storage?.setItem?.(ACTIVE_STAGE_APP_KEY, appId);
+      else storage?.removeItem?.(ACTIVE_STAGE_APP_KEY);
+    } catch {
+      // Per-browser convenience only.
+    }
+  };
   let activeStageAppId =
-    currentTab === "installed" && initialAppId && validateAppId(initialAppId) ? initialAppId : null;
+    currentTab === "installed"
+      ? (initialAppId && validateAppId(initialAppId) ? initialAppId : readRememberedStageApp())
+      : null;
   let pendingPublishAppId =
     currentTab === "publish" && initialPublishAppId && validateAppId(initialPublishAppId)
       ? initialPublishAppId
@@ -695,6 +724,7 @@ export function createAppsPanel({
       activeCanvasHost = null;
     }
     activeStageAppId = null;
+    writeRememberedStageApp(null);
     stageWrap.hidden = true;
     bodyEl.hidden = false;
     statusBanner.hidden = true;
@@ -719,6 +749,7 @@ export function createAppsPanel({
       activeCanvasHost = null;
     }
     activeStageAppId = app.app_id;
+    writeRememberedStageApp(app.app_id);
     stageWrap.hidden = false;
     bodyEl.hidden = true;
     activeCanvasHost = mountCanvasAppHost({
@@ -735,6 +766,7 @@ export function createAppsPanel({
           activeCanvasHost = null;
         }
         activeStageAppId = null;
+        writeRememberedStageApp(null);
         stageWrap.hidden = true;
         bodyEl.hidden = false;
       },
@@ -763,6 +795,7 @@ export function createAppsPanel({
           (a) => a && a.app_id === requestedId && a.enabled !== false && a.status !== "error"
         );
         if (match && !activeCanvasHost) openStage(match);
+        else if (!match) writeRememberedStageApp(null);
       }
     } catch (err) {
       if (!disposed) {

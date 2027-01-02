@@ -557,3 +557,55 @@ test("apps-panel passes explicit preflight/install/update timeoutMs, shows busy 
     globalThis.window = prevWin;
   }
 });
+
+test("createAppsPanel remembers the active Canvas app across refreshes and clears it on close or tab switch", async (t) => {
+  const { document, window } = globalThis;
+  t.after(() => Object.assign(globalThis, { document, window }));
+  globalThis.document = {
+    documentElement: { dataset: { theme: "midnight" } },
+    createElement: (tag) => new FakeNode(tag),
+  };
+  globalThis.window = {
+    location: { origin: "http://127.0.0.1:10190" },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  const store = new Map();
+  const storage = {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k),
+  };
+  const client = {
+    invoke: async (p) => {
+      if (p === "/apps") {
+        return {
+          apps: [{ app_id: "rocko-daw", name: "Rocko DAW", version: "2.1.3", tier: 2, enabled: true, status: "ready" }],
+          bundled_apps: [],
+        };
+      }
+      return { state_revision: 1, tools: [], state: {}, recent_activity: [] };
+    },
+  };
+
+  // First open via explicit initialAppId persists the active Canvas app
+  const p1 = createAppsPanel({ client, initialTab: "installed", initialAppId: "rocko-daw", storage });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(store.get("agent-rocko.active-canvas-app"), "rocko-daw");
+  assert.ok(findNode(p1.element, (n) => n.tagName === "IFRAME"));
+  p1.dispose();
+
+  // Simulated browser refresh (initialAppId = null) automatically reopens rocko-daw in Canvas
+  const p2 = createAppsPanel({ client, initialTab: "installed", initialAppId: null, storage });
+  await new Promise((r) => setImmediate(r));
+  const iframe = findNode(p2.element, (n) => n.tagName === "IFRAME");
+  assert.ok(iframe, "Expected rocko-daw iframe to reopen automatically on refresh");
+  assert.equal(iframe.src, "/apps/rocko-daw/");
+
+  // Clicking Close clears the remembered Canvas app
+  const closeBtn = findNode(p2.element, (n) => n.tagName === "BUTTON" && n.textContent === "Close");
+  assert.ok(closeBtn);
+  closeBtn.listeners.click[0]();
+  assert.equal(store.has("agent-rocko.active-canvas-app"), false);
+  p2.dispose();
+});

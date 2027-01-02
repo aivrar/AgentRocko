@@ -282,8 +282,12 @@ export function mountChatCanvas({
     layout();
     saveSize();
   });
+  const saveOpen = (isOpen) => {
+    try { storage?.setItem?.("ar.chatCanvas.open", isOpen ? "1" : "0"); } catch (_) {}
+  };
   const hide = () => {
     opened = false;
+    saveOpen(false);
     focusView = "canvas";
     epoch += 1;
     mount?.dispose();
@@ -295,8 +299,9 @@ export function mountChatCanvas({
     layout();
     toggle.focus();
   };
-  const show = async () => {
+  const show = async ({ focus = true } = {}) => {
     opened = true;
+    saveOpen(true);
     focusView = "canvas";
     const request = ++epoch;
     pane.hidden = false;
@@ -305,7 +310,7 @@ export function mountChatCanvas({
     const loading = make("p", "canvas-notice", "Opening Canvas...");
     loading.setAttribute("role", "status");
     host.replaceChildren(loading);
-    close.focus();
+    if (focus) close.focus();
     try {
       const render = await loadCanvas();
       if (disposed || !opened || request !== epoch) return;
@@ -314,7 +319,7 @@ export function mountChatCanvas({
     } catch (error) {
       if (disposed || !opened || request !== epoch) return;
       const retry = make("button", "button secondary", "Retry");
-      retry.addEventListener("click", show);
+      retry.addEventListener("click", () => show({ focus: true }));
       host.replaceChildren(make("p", "inline-error", error?.message || "Canvas could not open."), retry);
     }
   };
@@ -331,6 +336,11 @@ export function mountChatCanvas({
   const observer = new ResizeObserver(layout);
   observer.observe(stage);
   layout();
+  try {
+    if (storage?.getItem?.("ar.chatCanvas.open") === "1") {
+      void show({ focus: false });
+    }
+  } catch (_) {}
   return {
     toggle,
     setLayoutMode(mode) { setLayoutMode(mode, { persist: true, notify: false }); },

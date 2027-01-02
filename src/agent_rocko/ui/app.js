@@ -11760,6 +11760,7 @@ function renderAppsWorkspace(initialTab) {
     theme: currentTheme(),
     density: uiState.density === "compact" ? "compact" : "comfortable",
     dashboardLevel: resolved.effectiveLevel,
+    storage: globalThis.localStorage,
     navigate,
     notify(message) {
       const text = String(message || "").trim();
